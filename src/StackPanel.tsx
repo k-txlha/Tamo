@@ -14,7 +14,7 @@ function Caption({ asset, onSave, onFocusInput }: {
   </form>
 }
 
-export function StackPanel({ itemId, kind = 'image', version, onClose, onError, onRemoved, onChanged, onFocusInput }: {
+export function StackPanel({ itemId, kind = 'image', version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag }: {
   itemId: number
   kind?: 'image' | 'file'
   version: number
@@ -23,6 +23,7 @@ export function StackPanel({ itemId, kind = 'image', version, onClose, onError, 
   onRemoved: (token: string, count: number) => void
   onChanged: () => void
   onFocusInput: () => void
+  onNativeDrag: (token: string) => void
 }) {
   const [stack, setStack] = useState<StackDetails | null>(null)
   const [title, setTitle] = useState('')
@@ -155,7 +156,7 @@ export function StackPanel({ itemId, kind = 'image', version, onClose, onError, 
           }
           cached.current = null
           setMessage('')
-          window.whelf.startDrag(ready.token).catch(onError)
+          onNativeDrag(ready.token)
         }}>Drag selected</button>
       {message && <span role="status">{message}</span>}
     </div>

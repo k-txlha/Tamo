@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Braces, Check, Clipboard, Expand, File, FolderOpen, Image, Link, MessageSquare, MoreHorizontal, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
+import { Braces, Check, Clipboard, Expand, File, FolderOpen, Image, Link, MessageSquare, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
 import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
@@ -78,10 +78,10 @@ function CardContent({ item }: { item: ItemCard }) {
   return <div className="text-content">{item.preview}</div>
 }
 
-function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onCopy, onSelect, onPrepare, onDrag, onPin, onOpenStack, onMenu, onReorder }: {
+function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onSelect, onPrepare, onDrag, onPin, onOpenStack, onMenu, onReorder }: {
   item: ItemCard; selected: boolean; checked: boolean; disabled: boolean; isNew: boolean
   side: boolean
-  onPaste: (event: React.MouseEvent) => void; onCopy: () => void; onSelect: () => void
+  onPaste: (event: React.MouseEvent) => void; onSelect: () => void
   onPrepare: () => void; onDrag: (event: React.DragEvent) => void
   onPin: () => void; onOpenStack: () => void
   onMenu: (event: React.MouseEvent) => void
@@ -114,13 +114,10 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
       <CardContent item={item} />
       <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.isPinned && <Pin size={11} />} {item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>
     </button>
-    <button className="copy-action" disabled={disabled} title="Copy without pasting" aria-label="Copy without pasting" onClick={onCopy}><Clipboard size={14} /></button>
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
       aria-pressed={checked} title="Select for multi-item drag" onClick={onSelect}>{checked && <Check size={12} />}</button>
     <button className="pin-action" disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
       aria-label={item.isPinned ? 'Unpin item' : 'Pin item'} onClick={onPin}><Pin size={14} /></button>
-    <button className="item-menu-action" disabled={disabled} title="Item options" aria-label="Item options"
-      aria-haspopup="menu" onClick={onMenu}><MoreHorizontal size={16} /></button>
     {(item.type === 'image' || item.type === 'file') && item.assetCount > 1 &&
       <button className="stack-open" onClick={onOpenStack}>{item.type === 'image' ? 'Open stack' : 'Open group'}</button>}
     {item.isPinned && <button className="pin-handle" title="Drag to reorder pinned items" aria-label="Drag to reorder pinned item"
@@ -179,6 +176,9 @@ export function App() {
   const dragCache = useRef(new Map<string, { token: string; text: string | null; url: string | null }>())
   const preparing = useRef(new Map<string, { explicit: boolean }>())
   const dragVersion = useRef(0)
+  const nativeDrag = useRef(false)
+  const nativeDragTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const nativeDragSequence = useRef(0)
   const side = status.position !== 'top'
   const canUseItems = search === debouncedSearch && !loading
 
@@ -263,6 +263,7 @@ export function App() {
     return () => {
       unsubscribe()
       if (newItemTimer.current) clearTimeout(newItemTimer.current)
+      if (nativeDragTimer.current) clearTimeout(nativeDragTimer.current)
     }
   }, [])
   useEffect(() => window.whelf.onIngestProgress(setProgress), [])
@@ -345,7 +346,7 @@ export function App() {
     count: items.length + (items.length < total ? 1 : 0),
     getScrollElement: () => railRef.current,
     horizontal: !side,
-    estimateSize: () => side ? 160 : 200,
+    estimateSize: () => side ? 180 : 240,
     overscan: 3
   })
   const virtualItems = virtualizer.getVirtualItems()
@@ -361,7 +362,7 @@ export function App() {
     }
   }, [virtualItems, items.length, total, loading, error, fetchPage])
   useHorizontalWheel(railRef, !side)
-  useHorizontalWheel(categoriesRef, selection.size === 0)
+  useHorizontalWheel(categoriesRef, true)
 
   const paste = useCallback((item: ItemCard, plain = false) => {
     const action = plain ? window.whelf.pastePlainItem(item.id) : window.whelf.pasteItem(item.id)
@@ -483,6 +484,20 @@ export function App() {
       setTimeout(() => setCopied(false), 1200)
     }).catch(reportError)
   }, [selection, reportError])
+  const startNativeDrag = useCallback((token: string) => {
+    if (nativeDragTimer.current) clearTimeout(nativeDragTimer.current)
+    const sequence = ++nativeDragSequence.current
+    nativeDrag.current = true
+    setDropActive(false)
+    window.whelf.startDrag(token).catch((reason: unknown) => {
+      if (sequence === nativeDragSequence.current) nativeDrag.current = false
+      reportError(reason)
+    }).finally(() => {
+      if (sequence === nativeDragSequence.current) {
+        nativeDragTimer.current = setTimeout(() => { nativeDrag.current = false }, 1000)
+      }
+    })
+  }, [reportError])
   const startDragIds = useCallback((event: React.DragEvent, ids: number[]) => {
     const key = ids.join(',')
     const drag = dragCache.current.get(key)
@@ -494,6 +509,7 @@ export function App() {
     }
     setDragNotice('')
     if (drag.text !== null) {
+      event.dataTransfer.setData('application/x-whelf-item', 'true')
       event.dataTransfer.setData('text/plain', drag.text)
       if (drag.url) event.dataTransfer.setData('text/uri-list', drag.url)
       event.dataTransfer.effectAllowed = 'copy'
@@ -501,22 +517,28 @@ export function App() {
     } else {
       event.preventDefault()
       dragCache.current.delete(key)
-      window.whelf.startDrag(drag.token).catch(reportError)
+      startNativeDrag(drag.token)
     }
-  }, [prepareIds, reportError])
+  }, [prepareIds, reportError, startNativeDrag])
   const startDrag = useCallback((event: React.DragEvent, item: ItemCard) => {
     startDragIds(event, dragIds(item))
   }, [dragIds, startDragIds])
   const handleDrop = useCallback((event: React.DragEvent) => {
     event.preventDefault()
     setDropActive(false)
-    if (event.dataTransfer.types.includes('application/x-whelf-pin')) return
+    if (event.dataTransfer.types.includes('application/x-whelf-pin') ||
+      event.dataTransfer.types.includes('application/x-whelf-item')) return
     const targetElement = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-item-id]') : null
-    const target = targetElement?.dataset.itemType === 'image' ? Number(targetElement.dataset.itemId) : null
+    const target = targetElement && (targetElement.dataset.itemType === 'image' || targetElement.dataset.itemType === 'file')
+      ? Number(targetElement.dataset.itemId) : null
     const files = Array.from(event.dataTransfer.files)
     let task: Promise<void>
     if (files.length) {
-      task = window.whelf.dropFiles(files, target, event.altKey)
+      const internal = nativeDrag.current
+      if (internal) nativeDrag.current = false
+      task = window.whelf.dropFiles(files, target, event.altKey).then(() => {
+        if (internal && target !== null) setSelection(new Set())
+      })
     } else {
       const uri = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).find((value) => value && !value.startsWith('#'))
       const text = uri || event.dataTransfer.getData('text/plain')
@@ -617,7 +639,8 @@ export function App() {
         virtualizer.scrollToIndex(next, { align: 'auto' })
       } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && !input && canUseItems && itemsRef.current[selected]) {
         event.preventDefault()
-        copy(itemsRef.current[selected]!)
+        if (selection.size) copySelection()
+        else copy(itemsRef.current[selected]!)
       } else if (!input && !event.ctrlKey && !event.altKey && !event.metaKey && event.key.length === 1) {
         searchRef.current?.focus()
         setSearch(event.key)
@@ -626,22 +649,8 @@ export function App() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [canUseItems, comment, copy, debouncedSearch, menu, paste, pin, removeItems, reportError,
+  }, [canUseItems, comment, copy, copySelection, debouncedSearch, menu, paste, pin, removeItems, reportError,
     search, selected, selection, showComment, side, stackId, groupId, previewId, openPreview, type, virtualizer, settingsOpen])
-
-  const selectionControls = selection.size > 0 && <div className="selection-bar">
-    <span>{selection.size} selected</span>
-    <button onClick={copySelection}>Copy</button>
-    <button draggable onMouseEnter={() => prepareIds([...selection].sort((a, b) => a - b))}
-      onMouseDown={() => prepareIds([...selection].sort((a, b) => a - b))}
-      onDragStart={(event) => startDragIds(event, [...selection].sort((a, b) => a - b))}>Drag all</button>
-    <button onClick={() => window.whelf.pinItems([...selection], true).catch(reportError)}>Pin</button>
-    <button disabled={selection.size < 2} onClick={() => {
-      window.whelf.mergeStack([...selection]).then(() => setSelection(new Set())).catch(reportError)
-    }}>Stack</button>
-    <button onClick={() => removeItems([...selection])}>Delete</button>
-    <button onClick={() => setSelection(new Set())}>Unselect</button>
-  </div>
 
   return <main className={`surface position-${status.position}`}>
     {status.state === 'indicator' && <div className="copy-indicator" aria-hidden="true"><Check size={14} /></div>}
@@ -654,7 +663,7 @@ export function App() {
         onDragEnter={(event) => {
           if (event.dataTransfer.types.includes('application/x-whelf-pin')) return
           event.preventDefault()
-          setDropActive(true)
+          if (!event.dataTransfer.types.includes('application/x-whelf-item') && !nativeDrag.current) setDropActive(true)
           window.whelf.setDockInteractive(true).catch(reportError)
         }}
         onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' }}
@@ -673,7 +682,6 @@ export function App() {
         }}>
         <div className="dock-content">
           <header className="header">
-            {selectionControls || <>
             {settingsInfo && (settingsInfo.preferences.pausedUntil === -1 ||
               (settingsInfo.preferences.pausedUntil !== null && settingsInfo.preferences.pausedUntil > Date.now())) &&
               <span className="pause-indicator" role="status">Paused</span>}
@@ -704,7 +712,6 @@ export function App() {
               if (status.mode === 'mouse') window.whelf.focusDock().then(open).catch(reportError)
               else open()
             }}><SettingsIcon size={17} /></button>
-            </>}
           </header>
           {error && <div role="alert" className="error">{error}<button onClick={() => { setError(''); setVersion((value) => value + 1) }} title="Retry" aria-label="Dismiss and retry"><X size={14} /></button></div>}
           {copied && <div className="notice"><Check size={14} /> Copied</div>}
@@ -746,7 +753,7 @@ export function App() {
                         if (settingsInfo?.preferences.clickAction === 'copy') copy(item)
                         else paste(item)
                       }
-                    }} onCopy={() => copy(item)} /> : <div className="loading">Loading…</div>}
+                    }} /> : <div className="loading">Loading…</div>}
                   {item?.isPinned && items[virtual.index + 1] && !items[virtual.index + 1]!.isPinned && <span className="pin-divider" aria-hidden="true" />}
                 </div>
               })}
@@ -754,6 +761,12 @@ export function App() {
           </div>
           {scrolled && <button className="back-start" onClick={() => railRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' })}>Back to start</button>}
           {menu && <div ref={menuRef} className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+            {selection.size > 1 && selection.has(menu.item.id) && <>
+              <button role="menuitem" onClick={() => { copySelection(); setMenu(null) }}>Copy selected ({selection.size})</button>
+              <button role="menuitem" onClick={() => { window.whelf.pinItems([...selection], true).catch(reportError); setMenu(null) }}>Pin selected</button>
+              <button role="menuitem" onClick={() => { removeItems([...selection]); setMenu(null) }}>Delete selected</button>
+              <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}>Unselect all</button>
+            </>}
             <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>
             <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
             <button role="menuitem" onClick={() => { pin(menu.item); setMenu(null) }}><Pin size={15} />{menu.item.isPinned ? 'Unpin' : 'Pin'}</button>
@@ -774,10 +787,10 @@ export function App() {
             <button type="button" onClick={() => setComment(null)}>Cancel</button>
           </form>}
           {stackId !== null && <StackPanel itemId={stackId} version={version} onClose={closeStack}
-            onError={reportError} onChanged={refresh} onFocusInput={focusInput}
+            onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} image${count === 1 ? '' : 's'}.` })} />}
           {groupId !== null && <StackPanel itemId={groupId} kind="file" version={version} onClose={closeGroup}
-            onError={reportError} onChanged={refresh} onFocusInput={focusInput}
+            onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} file${count === 1 ? '' : 's'}.` })} />}
           {settingsOpen && settingsInfo && <Settings info={settingsInfo} position={status.position} onInfo={setSettingsInfo}
             onClose={() => setSettingsOpen(false)} onError={reportError} />}

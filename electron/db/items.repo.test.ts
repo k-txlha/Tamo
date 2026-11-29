@@ -274,6 +274,55 @@ describe('ItemsRepository', () => {
     }
   })
 
+  it('combines mixed cards while preserving pins, assets and protected metadata', () => {
+    const context = setup()
+    try {
+      const asset = (path: string, storage: 'managed' | 'linked') => ({
+        position: 0, storage, path, original_name: path, mime: null,
+        size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: path
+      })
+      const image = context.repository.insertOrBump({
+        type: 'image', title: 'image.png', comment: 'image note', contentHash: 'mixed-image',
+        assets: [asset('image.png', 'linked')]
+      })
+      const file = context.repository.insertOrBump({
+        type: 'file', title: 'document.txt', comment: 'file note', contentHash: 'mixed-file',
+        source: 'upload', isSensitive: true, assets: [asset('document.txt', 'managed')]
+      })
+      context.repository.pin(file.id, true)
+      const result = context.repository.mergeFileItems(image.id, [file.id])
+      expect(result).toMatchObject({
+        type: 'file', title: '2 files', comment: 'image note\nfile note', source: 'upload',
+        is_pinned: 1, is_sensitive: 1
+      })
+      expect(result.assets?.map(({ path, storage, caption }) => ({ path, storage, caption }))).toEqual([
+        { path: 'image.png', storage: 'linked', caption: 'image.png' },
+        { path: 'document.txt', storage: 'managed', caption: 'document.txt' }
+      ])
+      expect(context.repository.get(file.id)).toBeNull()
+      expect(context.repository.listCards('file', 'document', 50, 0).total).toBe(1)
+    } finally {
+      context.cleanup()
+    }
+  })
+
+  it('rejects conflicting file metadata without modifying either card', () => {
+    const context = setup()
+    try {
+      const asset = (path: string) => ({
+        position: 0, storage: 'linked' as const, path, original_name: path, mime: null,
+        size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      })
+      const first = context.repository.insertOrBump({ type: 'file', title: 'Custom one', contentHash: 'file-one', assets: [asset('one.txt')] })
+      const second = context.repository.insertOrBump({ type: 'file', title: 'Custom two', contentHash: 'file-two', assets: [asset('two.txt')] })
+      expect(() => context.repository.mergeFileItems(first.id, [second.id])).toThrow('different custom names')
+      expect(context.repository.get(first.id)).toEqual(first)
+      expect(context.repository.get(second.id)).toEqual(second)
+    } finally {
+      context.cleanup()
+    }
+  })
+
   it('restores only deleted IDs that do not conflict with a newer item', () => {
     const context = setup()
     try {

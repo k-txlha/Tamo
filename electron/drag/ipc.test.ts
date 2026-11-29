@@ -158,6 +158,77 @@ describe('drag IPC', () => {
     }
   })
 
+  it('combines an internal mixed selection onto a file card without changing linked originals', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-drag-combine-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      mocks.startDrag.mockClear()
+      const window = new BrowserWindow()
+      registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repository = new ItemsRepository(db)
+      const make = (name: string, type: 'image' | 'file') => {
+        const path = join(root, name)
+        writeFileSync(path, name)
+        return repository.insertOrBump({ type, contentHash: name, assets: [{
+          position: 0, storage: 'linked', path, original_name: name, mime: null,
+          size_bytes: name.length, sha256: null, width: null, height: null, thumb_path: null, caption: null
+        }] })
+      }
+      const image = make('image.png', 'image')
+      const file = make('file.txt', 'file')
+      const target = make('target.txt', 'file')
+      repository.pin(image.id, true)
+      const prepared = await mocks.handlers.get('drag:prepare')!(event, { ids: [image.id, file.id], explicit: false }) as { token: string }
+      let dropped: Promise<unknown> | undefined
+      mocks.startDrag.mockImplementationOnce(({ files }) => {
+        dropped = mocks.handlers.get('ingest:files')!(event, {
+          files: [...files].reverse().map((path) => ({ path, name: path.endsWith('image.png') ? 'image.png' : 'file.txt', bytes: null })),
+          target: target.id, stack: false
+        }) as Promise<unknown>
+      })
+      mocks.handlers.get('drag:start')!(event, prepared.token)
+      expect(dropped).toBeDefined()
+      await dropped
+      expect(repository.list(null)).toHaveLength(1)
+      expect(repository.get(target.id)).toMatchObject({ type: 'file', is_pinned: 1 })
+      expect(repository.get(target.id)?.assets).toHaveLength(3)
+      expect(readFileSync(join(root, 'image.png'), 'utf8')).toBe('image.png')
+      expect(readFileSync(join(root, 'file.txt'), 'utf8')).toBe('file.txt')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('imports an external file dropped over a file card without grouping it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-external-file-drop-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      const window = new BrowserWindow()
+      registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const target = repo.insertOrBump({ type: 'file', contentHash: 'target', assets: [{
+        position: 0, storage: 'linked', path: join(root, 'target.txt'), original_name: 'target.txt',
+        mime: null, size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }] })
+      const path = join(root, 'external.txt')
+      writeFileSync(path, 'external')
+      await mocks.handlers.get('ingest:files')!(event, {
+        files: [{ path, name: 'external.txt', bytes: null }], target: target.id, stack: false
+      })
+      expect(repo.list(null)).toHaveLength(2)
+      expect(repo.get(target.id)?.assets).toHaveLength(1)
+      expect(readFileSync(path, 'utf8')).toBe('external')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects browser files over the copy limit rather than linking temporary files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-drop-limit-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')

@@ -13,10 +13,28 @@ describe('preferences', () => {
       const settings = store.get()
       expect(settings.retentionDays).toBe(7)
       expect(settings.excludedApps).toEqual(['example.exe'])
-      store.set({ ...settings, theme: 'forest', retentionDays: null, maxItems: 25 })
+      store.set({ ...settings, theme: 'dark', retentionDays: null, maxItems: 25 })
       expect(new PreferencesStore(db).get()).toMatchObject({
-        theme: 'forest', retentionDays: null, maxItems: 25, excludedApps: ['example.exe']
+        theme: 'dark', retentionDays: null, maxItems: 25, excludedApps: ['example.exe']
       })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('migrates retired themes once without changing other preferences', () => {
+    const db = new Database(':memory:')
+    db.exec('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    try {
+      const write = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)')
+      for (const [old, expected] of [['forest', 'dark'], ['midnight', 'dark'], ['graphite', 'dark'], ['system', 'light']] as const) {
+        write.run('preferences', JSON.stringify({ ...defaultPreferences, theme: old, maxItems: 42 }))
+        const result = new PreferencesStore(db, () => 'light').get()
+        expect(result).toMatchObject({ theme: expected, maxItems: 42 })
+        expect(new PreferencesStore(db).get()).toMatchObject({ theme: expected, maxItems: 42 })
+      }
+      write.run('preferences', JSON.stringify({ ...defaultPreferences, theme: 'system' }))
+      expect(new PreferencesStore(db, () => 'dark').get().theme).toBe('dark')
     } finally {
       db.close()
     }

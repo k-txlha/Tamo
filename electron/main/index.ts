@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, powerMonitor, protocol, screen, Tray } from 'electron'
+import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, powerMonitor, protocol, screen, Tray } from 'electron'
 import { join } from 'node:path'
 import initSql from '../db/migrations/001_init.sql?raw'
 import removeCodeSql from '../db/migrations/002_remove_code_items.sql?raw'
@@ -91,7 +91,7 @@ if (!app.requestSingleInstanceLock()) {
 
     window.setAlwaysOnTop(true, 'screen-saver')
     const repository = new ItemsRepository(db)
-    const preferenceStore = new PreferencesStore(db)
+    const preferenceStore = new PreferencesStore(db, () => nativeTheme.shouldUseDarkColors ? 'dark' : 'light')
     let preferences: Preferences
     try {
       preferences = preferenceStore.get()

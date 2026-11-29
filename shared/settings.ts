@@ -1,4 +1,4 @@
-export type Theme = 'pitch-black' | 'graphite' | 'midnight' | 'forest' | 'light' | 'system'
+export type Theme = 'pitch-black' | 'dark' | 'light'
 export type ClickAction = 'paste' | 'copy'
 
 export interface Preferences {

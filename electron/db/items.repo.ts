@@ -48,15 +48,21 @@ function combineCaptions(first: string | null, second: string | null): string | 
   return first || second || null
 }
 
-function combineTitles(items: Item[]): string | null {
+function combineTitles(items: Item[], fallback?: string): string | null {
   const custom = items.map((item) => {
     if (!item.title || item.assets?.some((asset) => asset.original_name === item.title) ||
       item.title === `${item.assets?.length ?? 0} files`) return null
     return item.title
   }).filter((value): value is string => value !== null)
   const unique = [...new Set(custom)]
-  if (unique.length > 1) throw new Error('Images have different custom names; reconcile them before continuing')
-  return unique[0] ?? items[0]?.title ?? null
+  if (unique.length > 1) throw new Error('Items have different custom names; reconcile them before continuing')
+  return unique[0] ?? fallback ?? items[0]?.title ?? null
+}
+
+function combineField(items: Item[], field: 'content' | 'html' | 'language'): string | null {
+  const values = [...new Set(items.map((item) => item[field]).filter((value): value is string => value !== null))]
+  if (values.length > 1) throw new Error(`Items have different ${field} values; reconcile them before continuing`)
+  return values[0] ?? null
 }
 
 interface ItemSnapshot {
@@ -179,22 +185,37 @@ export class ItemsRepository {
   }
 
   mergeImages(targetId: number, sourceIds: number[]): Item {
+    return this.mergeFileItems(targetId, sourceIds, true)
+  }
+
+  mergeFileItems(targetId: number, sourceIds: number[], imagesOnly = false): Item {
     return this.db.transaction(() => {
       const target = this.get(targetId)
       const ids = [...new Set(sourceIds)].filter((id) => id !== targetId)
-      if (!target || target.type !== 'image' || !ids.length) throw new Error('Invalid image stack')
-      const sources = ids.map((id) => this.get(id))
-      if (sources.some((item) => !item || item.type !== 'image' || !item.assets?.length)) {
-        throw new Error('Only existing images can be added to a stack')
+      if (!target || (target.type !== 'image' && target.type !== 'file') || !target.assets?.length || !ids.length) {
+        throw new Error('Invalid file group')
       }
-      const comment = combineComments([target, ...sources].map((item) => item?.comment))
-      const title = combineTitles([target, ...sources.filter((item): item is Item => !!item)])
+      const sources = ids.map((id) => this.get(id))
+      if (sources.some((item) => !item || (item.type !== 'image' && item.type !== 'file') || !item.assets?.length)) {
+        throw new Error('Only existing images and files can be grouped')
+      }
+      const allImages = target.type === 'image' && sources.every((item) => item?.type === 'image')
+      if (imagesOnly && !allImages) throw new Error('Only existing images can be added to a stack')
+      const items = [target, ...sources.filter((item): item is Item => !!item)]
+      const comment = combineComments(items.map((item) => item.comment))
+      const count = items.reduce((total, item) => total + (item.assets?.length ?? 0), 0)
+      const title = combineTitles(items, allImages ? undefined : `${count} files`)
+      const content = combineField(items, 'content')
+      const html = combineField(items, 'html')
+      const language = combineField(items, 'language')
       const captions = new Map<string, string | null>()
-      for (const item of [target, ...sources]) {
-        for (const asset of item?.assets ?? []) {
-          const hash = imageHash(asset)
-          if (captions.has(hash)) captions.set(hash, combineCaptions(captions.get(hash) ?? null, asset.caption))
-          else captions.set(hash, asset.caption)
+      if (allImages) {
+        for (const item of [target, ...sources]) {
+          for (const asset of item?.assets ?? []) {
+            const hash = imageHash(asset)
+            if (captions.has(hash)) captions.set(hash, combineCaptions(captions.get(hash) ?? null, asset.caption))
+            else captions.set(hash, asset.caption)
+          }
         }
       }
       const next = this.db.prepare('SELECT coalesce(max(position), -1) + 1 AS position FROM item_assets WHERE item_id = ?')
@@ -205,21 +226,25 @@ export class ItemsRepository {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const source of sources) {
-        if (!source) throw new Error('Image disappeared')
+        if (!source) throw new Error('Item disappeared')
         for (const asset of source.assets ?? []) {
           insert.run(targetId, position++, asset.storage, asset.path, asset.original_name, asset.mime,
             asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption)
         }
       }
       const now = Date.now()
-      this.db.prepare('UPDATE items SET content_hash = ?, title = ?, comment = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
-        .run(`stack:${randomUUID()}`, title, comment, now, now, targetId)
+      this.db.prepare(`UPDATE items SET type = ?, content_hash = ?, title = ?, comment = ?, content = ?, html = ?,
+        language = ?, source = ?, is_sensitive = ?, use_count = ?, created_at = ?, updated_at = ?, last_used_at = ? WHERE id = ?`)
+        .run(allImages ? 'image' : 'file', `stack:${randomUUID()}`, title, comment, content, html, language,
+          items.some((item) => item.source === 'upload') ? 'upload' : target.source,
+          items.some((item) => item.is_sensitive) ? 1 : 0, items.reduce((sum, item) => sum + item.use_count, 0),
+          Math.min(...items.map((item) => item.created_at)), now, now, targetId)
       const hide = this.db.prepare('UPDATE items SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL')
       for (const id of ids) hide.run(now, id)
       if (!target.is_pinned && sources.some((source) => source?.is_pinned)) this.pin(targetId, true)
       reindex(this.db, targetId)
       const merged = this.get(targetId)
-      if (!merged) throw new Error('Image stack disappeared')
+      if (!merged) throw new Error('File group disappeared')
       return merged
     })()
   }

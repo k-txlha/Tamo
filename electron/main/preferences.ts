@@ -6,7 +6,7 @@ const booleanKeys = new Set<keyof Preferences>([
   'edgeHover', 'autoClose', 'closeOnBlur', 'keepOpen', 'hideFullscreen', 'copyIndicator',
   'captureImages', 'captureFiles', 'skipSecrets', 'clearOnRestart'
 ])
-const themes = new Set(['pitch-black', 'graphite', 'midnight', 'forest', 'light', 'system'])
+const themes = new Set(['pitch-black', 'dark', 'light'])
 
 function assertPreferences(value: unknown): asserts value is Preferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid settings')
@@ -49,7 +49,10 @@ export function validatePreferences(value: unknown): Preferences {
 }
 
 export class PreferencesStore {
-  constructor(private readonly db: Database.Database) {}
+  constructor(
+    private readonly db: Database.Database,
+    private readonly systemTheme?: () => 'dark' | 'light'
+  ) {}
 
   get(): Preferences {
     const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get('preferences') as { value: string } | undefined
@@ -57,7 +60,21 @@ export class PreferencesStore {
       const legacy = this.db.prepare('SELECT value FROM settings WHERE key = ?').get('excludedApps') as { value: string } | undefined
       return validatePreferences({ ...defaultPreferences, excludedApps: legacy ? JSON.parse(legacy.value) : [] })
     }
-    return validatePreferences(JSON.parse(row.value))
+    const saved: unknown = JSON.parse(row.value)
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+      const record = saved as Record<string, unknown>
+      if (record.theme === 'graphite' || record.theme === 'midnight' || record.theme === 'forest' || record.theme === 'system') {
+        let theme: 'dark' | 'light' = 'dark'
+        if (record.theme === 'system') {
+          if (!this.systemTheme) throw new Error('Cannot migrate system theme without Windows appearance')
+          theme = this.systemTheme()
+        }
+        const migrated = validatePreferences({ ...record, theme })
+        this.set(migrated)
+        return migrated
+      }
+    }
+    return validatePreferences(saved)
   }
 
   set(value: Preferences): void {

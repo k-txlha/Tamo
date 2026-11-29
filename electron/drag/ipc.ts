@@ -59,6 +59,7 @@ export function registerDragIpc(
   const service = new IngestService(db, root, window, getCopyLimit)
   const repository = new ItemsRepository(db)
   const prepared = new Map<string, PreparedDrag>()
+  const consumed = new WeakSet<PreparedDrag>()
   let active: PreparedDrag | null = null
   let activeTimer: NodeJS.Timeout | undefined
   const validate = (event: IpcMainInvokeEvent): void => {
@@ -87,27 +88,35 @@ export function registerDragIpc(
     if (typeof value.stack !== 'boolean') throw new Error('Invalid stack request')
     const target = value.target
     const allPaths = files.every((file) => file.path !== null)
-    const matchingDrag = active && allPaths && files.length === active.paths.length &&
-      files.every((file, index) => normalize(file.path!).toLowerCase() === normalize(active!.paths[index]!).toLowerCase())
+    const droppedPaths = allPaths ? files.map((file) => normalize(file.path!).toLowerCase()).sort() : []
+    const activePaths = active?.paths.map((path) => normalize(path).toLowerCase()).sort() ?? []
+    const matchingDrag = active && allPaths && droppedPaths.length === activePaths.length &&
+      droppedPaths.every((path, index) => path === activePaths[index])
     if (matchingDrag && active) {
       if (target === null) return
       if (active.assetIds) {
         if (repository.get(active.ids[0]!)?.type !== 'image') throw new Error('Only images can be added to an image stack')
         const mergedId = repository.moveImagesToStack(active.ids[0]!, target, active.assetIds)
+        consumed.add(active)
         schedulePurge()
         notify(mergedId)
         return
       }
       const sourceIds = active.ids.filter((id) => id !== target)
       if (sourceIds.length) {
-        const merged = repository.mergeImages(target, sourceIds)
+        const merged = repository.mergeFileItems(target, sourceIds)
+        consumed.add(active)
         schedulePurge()
         notify(merged.id)
       }
       return
     }
-    if (target !== null || value.stack) {
-      if (target !== null && repository.get(target)?.type !== 'image') throw new Error('Drop target is not an image')
+    const targetItem = target === null ? null : repository.get(target)
+    if (target !== null && (!targetItem || (targetItem.type !== 'image' && targetItem.type !== 'file'))) {
+      throw new Error('Invalid drop target')
+    }
+    const externalTarget = targetItem?.type === 'image' ? target : null
+    if (externalTarget !== null || value.stack) {
       if (files.some((file) => !/\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name))) {
         throw new Error('Only images can be added to an image stack')
       }
@@ -129,9 +138,9 @@ export function registerDragIpc(
       let mergedId: number | null = null
       await service.files(paths, 'drop', new Set(), (imported) => {
         const importedIds = [...new Set(imported.map((item) => item.id))]
-        if (target !== null) {
-          const sourceIds = importedIds.filter((id) => id !== target)
-          if (sourceIds.length) mergedId = repository.mergeImages(target, sourceIds).id
+        if (externalTarget !== null) {
+          const sourceIds = importedIds.filter((id) => id !== externalTarget)
+          if (sourceIds.length) mergedId = repository.mergeImages(externalTarget, sourceIds).id
         } else if (value.stack && importedIds.length > 1) {
           const first = importedIds[0]!
           mergedId = repository.mergeImages(first, importedIds.slice(1)).id
@@ -232,7 +241,7 @@ export function registerDragIpc(
       const pixels = Buffer.alloc(16 * 16 * 4, 255)
       const icon = nativeImage.createFromBuffer(pixels, { width: 16, height: 16 })
       event.sender.startDrag({ file: drag.paths[0]!, files: drag.paths, icon })
-      repository.markUsed(drag.ids)
+      if (!consumed.has(drag)) repository.markUsed(drag.ids)
     } finally {
       release()
       activeTimer = setTimeout(() => { active = null }, 1000)

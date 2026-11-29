@@ -149,9 +149,8 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
         <h2>Appearance</h2>
         <label>Theme<select disabled={busy} value={preferences.theme}
           onChange={(event) => save({ theme: event.target.value as Theme })}>
-          <option value="pitch-black">Pitch Black</option><option value="graphite">Graphite</option>
-          <option value="midnight">Midnight</option><option value="forest">Forest</option>
-          <option value="light">Light</option><option value="system">System</option>
+          <option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
+          <option value="light">Light</option>
         </select></label>
         <label>Custom accent<input type="color" disabled={busy} value={preferences.accent ?? '#8b5cf6'}
           onChange={(event) => save({ accent: event.target.value })} /></label>
