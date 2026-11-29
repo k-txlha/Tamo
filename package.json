@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "A lightweight Windows clipboard shelf",
   "main": "out/main/index.js",
-  "type": "module",
+  "type": "commonjs",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
@@ -18,7 +18,6 @@
   "keywords": [],
   "author": "",
   "license": "ISC",
-  "type": "commonjs",
   "bugs": {
     "url": "https://github.com/k-txlha/whelf/issues"
   },

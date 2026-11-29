@@ -1,6 +1,6 @@
 import type { ItemInput, ItemType } from '../../shared/types'
 
-const types = new Set<ItemType>(['text', 'url', 'code', 'color', 'image', 'file'])
+const types = new Set<ItemType>(['text', 'url', 'color', 'image', 'file'])
 const nullableTextFields = new Set(['title', 'content', 'html', 'comment', 'language'])
 
 export function validateItemUpdate(value: unknown): Partial<ItemInput> {
@@ -14,6 +14,9 @@ export function validateItemUpdate(value: unknown): Partial<ItemInput> {
     } else if (nullableTextFields.has(key)) {
       if (field !== null && (typeof field !== 'string' || field.length > 2 * 1024 * 1024)) {
         throw new Error('Invalid item text')
+      }
+      if (key === 'comment' && typeof field === 'string' && field.length > 200) {
+        throw new Error('Comment must be at most 200 characters')
       }
     } else if (key === 'contentHash') {
       if (typeof field !== 'string' || field.length === 0 || field.length > 256) {

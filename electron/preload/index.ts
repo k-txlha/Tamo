@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { WhelfApi } from '../../shared/ipc'
 
 const whelf: WhelfApi = {
@@ -10,13 +10,82 @@ const whelf: WhelfApi = {
   restoreItems: (ids) => ipcRenderer.invoke('items:restore', ids),
   clearItems: (type) => ipcRenderer.invoke('items:clear', type),
   searchItems: (query, type) => ipcRenderer.invoke('items:search', { query, type }),
-  getSettings: () => ipcRenderer.invoke('settings:get'),
-  setSetting: (key, value) => ipcRenderer.invoke('settings:set', { key, value }),
+  getPreferences: () => ipcRenderer.invoke('preferences:get'),
+  setPreferences: (value) => ipcRenderer.invoke('preferences:set', value),
+  onPreferencesChanged: (callback) => {
+    const listener = () => callback()
+    ipcRenderer.on('preferences:changed', listener)
+    return () => ipcRenderer.removeListener('preferences:changed', listener)
+  },
+  openDataFolder: () => ipcRenderer.invoke('preferences:open-data'),
+  exportBackup: () => ipcRenderer.invoke('backup:export'),
+  importBackup: () => ipcRenderer.invoke('backup:import'),
   hideDock: () => ipcRenderer.invoke('dock:hide'),
   copyItem: (id) => ipcRenderer.invoke('items:copy', id),
   pasteItem: (id) => ipcRenderer.invoke('items:paste', id),
+  pastePlainItem: (id) => ipcRenderer.invoke('items:paste-plain', id),
+  listCards: (query) => ipcRenderer.invoke('cards:list', query),
+  getDockStatus: () => ipcRenderer.invoke('dock:status'),
+  setDockPosition: (position) => ipcRenderer.invoke('dock:position', position),
+  setDockInteractive: (interactive) => ipcRenderer.invoke('dock:interactive', interactive),
+  focusDock: () => ipcRenderer.invoke('dock:focus'),
+  dockAnimationFinished: (state) => ipcRenderer.invoke('dock:animation-finished', state),
+  dropText: (text) => ipcRenderer.invoke('ingest:text', text),
+  dropFiles: async (files, target, stack) => {
+    let total = 0
+    const data = await Promise.all(files.map(async (file) => {
+      const path = webUtils.getPathForFile(file)
+      if (path) return { path, name: file.name, bytes: null }
+      total += file.size
+      if (total > 100 * 1024 * 1024) throw new Error('Dropped browser files exceed the size limit')
+      return { path: null, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) }
+    }))
+    await ipcRenderer.invoke('ingest:files', { files: data, target, stack })
+  },
+  uploadFiles: () => ipcRenderer.invoke('ingest:upload'),
+  prepareDrag: (ids, explicit, assetIds) => ipcRenderer.invoke('drag:prepare', { ids, explicit, assetIds }),
+  startDrag: (token) => ipcRenderer.invoke('drag:start', token),
+  markTextDragged: (id) => ipcRenderer.invoke('drag:text-used', id),
+  listCardIds: (query) => ipcRenderer.invoke('cards:all-ids', query),
+  pinItems: (ids, pinned) => ipcRenderer.invoke('items:pin-many', { ids, pinned }),
+  reorderPin: (id, beforeId, after) => ipcRenderer.invoke('items:reorder-pin', { id, beforeId, after }),
+  copyItems: (ids) => ipcRenderer.invoke('items:copy-many', ids),
+  getStack: (id) => ipcRenderer.invoke('stack:get', id),
+  getFileGroup: (id) => ipcRenderer.invoke('group:get', id),
+  mergeStack: (ids) => ipcRenderer.invoke('stack:merge', ids),
+  setStackCaption: (itemId, assetId, caption) => ipcRenderer.invoke('stack:caption', { itemId, assetId, caption }),
+  reorderStack: (itemId, assetIds) => ipcRenderer.invoke('stack:reorder', { itemId, assetIds }),
+  splitStack: (itemId, assetIds) => ipcRenderer.invoke('stack:split', { itemId, assetIds }),
+  removeStackImages: (itemId, assetIds) => ipcRenderer.invoke('stack:remove', { itemId, assetIds }),
+  removeGroupFiles: (itemId, assetIds) => ipcRenderer.invoke('group:remove', { itemId, assetIds }),
+  undoStackRemoval: (token) => ipcRenderer.invoke('stack:undo-remove', token),
+  setPreviewVisible: (visible) => ipcRenderer.invoke('preview:visible', visible),
+  setEditorActive: (active) => ipcRenderer.invoke('editor:active', active),
+  saveEditedText: (request) => ipcRenderer.invoke('editor:save', request),
+  copyPreviewText: (text) => ipcRenderer.invoke('preview:copy-text', text),
+  openPreviewUrl: (id) => ipcRenderer.invoke('preview:open-url', id),
+  getFileIcon: (assetId) => ipcRenderer.invoke('preview:file-icon', assetId),
+  openPreviewFile: (assetId) => ipcRenderer.invoke('preview:open-file', assetId),
+  showPreviewFile: (assetId) => ipcRenderer.invoke('preview:show-file', assetId),
+  showItemFile: (itemId) => ipcRenderer.invoke('preview:show-item-file', itemId),
+  copyItemPath: (itemId) => ipcRenderer.invoke('preview:copy-item-path', itemId),
+  onDragInvalidated: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, token: string) => callback(token)
+    ipcRenderer.on('drag:invalidated', listener)
+    return () => ipcRenderer.removeListener('drag:invalidated', listener)
+  },
+  onIngestProgress: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, progress: { index: number; count: number; copied: number; total: number }) => callback(progress)
+    ipcRenderer.on('ingest:progress', listener)
+    return () => ipcRenderer.removeListener('ingest:progress', listener)
+  },
+  onDockStatus: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, status: import('../../shared/types').DockStatus) => callback(status)
+    ipcRenderer.on('dock:state', listener)
+    return () => ipcRenderer.removeListener('dock:state', listener)
+  },
   onItemsChanged: (callback) => {
-    const listener = () => callback()
+    const listener = (_event: Electron.IpcRendererEvent, itemId: number) => callback(itemId)
     ipcRenderer.on('items:changed', listener)
     return () => ipcRenderer.removeListener('items:changed', listener)
   }

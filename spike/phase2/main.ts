@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain } from 'electron'
 import { join } from 'node:path'
 import initSql from '../../electron/db/migrations/001_init.sql?raw'
+import removeCodeSql from '../../electron/db/migrations/002_remove_code_items.sql?raw'
 import { defaultDatabasePath, openDb } from '../../electron/db/connection'
 import { ClipboardCapture } from '../../electron/clipboard/capture'
 import { watchClipboard } from '../../electron/clipboard/watcher'
@@ -13,7 +14,7 @@ app.setPath('userData', join(app.getPath('appData'), 'Whelf-phase2-diagnostic'))
 app.whenReady().then(() => {
   let db
   try {
-    db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql])
+    db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql])
   } catch (error) {
     dialog.showErrorBox('Diagnostic database error', error instanceof Error ? error.message : 'Unknown error')
     app.quit()
@@ -40,7 +41,7 @@ app.whenReady().then(() => {
     writeFlaggedTestText(win, flag)
   })
   const stop = watchClipboard(win, capture, (item) => {
-    if (item) win.webContents.send('items:changed')
+    if (item) win.webContents.send('items:changed', item.id)
   })
   const focusTimer = setInterval(() => {
     const current = BigInt(GetForegroundWindow())

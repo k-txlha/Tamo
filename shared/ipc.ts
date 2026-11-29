@@ -1,4 +1,5 @@
-import type { Item, ItemInput, ItemType } from './types'
+import type { CardsPage, DockPosition, DockStatus, Item, ItemInput, ItemType, StackDetails } from './types'
+import type { Preferences, SettingsInfo } from './settings'
 
 export const ipcChannels = {
   itemsList: 'items:list',
@@ -9,8 +10,6 @@ export const ipcChannels = {
   itemsRestore: 'items:restore',
   itemsClear: 'items:clear',
   itemsChanged: 'items:changed',
-  settingsGet: 'settings:get',
-  settingsSet: 'settings:set',
   dockHide: 'dock:hide'
 } as const
 
@@ -20,13 +19,58 @@ export interface WhelfApi {
   updateItem: (id: number, changes: Partial<ItemInput>) => Promise<Item | null>
   pinItem: (id: number, pinned: boolean) => Promise<Item | null>
   deleteItems: (ids: number[]) => Promise<number[]>
-  restoreItems: (ids: number[]) => Promise<void>
+  restoreItems: (ids: number[]) => Promise<{ restored: number[]; conflicts: number[]; unavailable: number[] }>
   clearItems: (type: ItemType | null) => Promise<number[]>
   searchItems: (query: string, type: ItemType | null) => Promise<Item[]>
-  getSettings: () => Promise<Record<string, string>>
-  setSetting: (key: string, value: string) => Promise<void>
+  getPreferences: () => Promise<SettingsInfo>
+  setPreferences: (value: Preferences) => Promise<SettingsInfo>
+  onPreferencesChanged: (callback: () => void) => () => void
+  openDataFolder: () => Promise<void>
+  exportBackup: () => Promise<string | null>
+  importBackup: () => Promise<{ imported: number; conflicts: number; skippedCode: number } | null>
   hideDock: () => Promise<void>
   copyItem: (id: number) => Promise<boolean>
   pasteItem: (id: number) => Promise<boolean>
-  onItemsChanged: (callback: () => void) => () => void
+  pastePlainItem: (id: number) => Promise<boolean>
+  onItemsChanged: (callback: (itemId: number) => void) => () => void
+  listCards: (query: { type: ItemType | null; search: string; limit: number; offset: number }) => Promise<CardsPage>
+  getDockStatus: () => Promise<DockStatus>
+  setDockPosition: (position: DockPosition) => Promise<void>
+  setDockInteractive: (interactive: boolean) => Promise<void>
+  focusDock: () => Promise<void>
+  dockAnimationFinished: (state: 'opening' | 'closing') => Promise<void>
+  onDockStatus: (callback: (status: DockStatus) => void) => () => void
+  dropText: (text: string) => Promise<void>
+  dropFiles: (files: File[], target: number | null, stack: boolean) => Promise<void>
+  uploadFiles: () => Promise<void>
+  prepareDrag: (ids: number[], explicit: boolean, assetIds?: number[]) => Promise<
+    { needsAction: true } | { needsAction: false; token: string; text: string | null; url: string | null }
+  >
+  startDrag: (token: string) => Promise<void>
+  markTextDragged: (id: number) => Promise<void>
+  onDragInvalidated: (callback: (token: string) => void) => () => void
+  listCardIds: (query: { type: ItemType | null; search: string }) => Promise<number[]>
+  pinItems: (ids: number[], pinned: boolean) => Promise<void>
+  reorderPin: (id: number, beforeId: number | null, after: boolean) => Promise<void>
+  copyItems: (ids: number[]) => Promise<void>
+  getStack: (id: number) => Promise<StackDetails | null>
+  getFileGroup: (id: number) => Promise<StackDetails | null>
+  mergeStack: (ids: number[]) => Promise<void>
+  setStackCaption: (itemId: number, assetId: number, caption: string | null) => Promise<void>
+  reorderStack: (itemId: number, assetIds: number[]) => Promise<void>
+  splitStack: (itemId: number, assetIds: number[]) => Promise<number[]>
+  removeStackImages: (itemId: number, assetIds: number[]) => Promise<string | null>
+  removeGroupFiles: (itemId: number, assetIds: number[]) => Promise<string | null>
+  undoStackRemoval: (token: string) => Promise<void>
+  setPreviewVisible: (visible: boolean) => Promise<void>
+  setEditorActive: (active: boolean) => Promise<void>
+  saveEditedText: (request: { id: number; expected: string; content: string; asNew: boolean }) => Promise<number | null>
+  copyPreviewText: (text: string) => Promise<void>
+  openPreviewUrl: (id: number) => Promise<void>
+  getFileIcon: (assetId: number) => Promise<string>
+  openPreviewFile: (assetId: number) => Promise<void>
+  showPreviewFile: (assetId: number) => Promise<void>
+  showItemFile: (itemId: number) => Promise<void>
+  copyItemPath: (itemId: number) => Promise<void>
+  onIngestProgress: (callback: (progress: { index: number; count: number; copied: number; total: number }) => void) => () => void
 }

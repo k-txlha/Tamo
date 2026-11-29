@@ -1,0 +1,135 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { BrowserWindow } from 'electron'
+import { describe, expect, it, vi } from 'vitest'
+import { ClipboardCapture } from '../clipboard/capture'
+import { openDb } from '../db/connection'
+import { ItemsRepository } from '../db/items.repo'
+import { DockController } from './dock'
+import { registerOrganizeIpc } from './organize-ipc'
+
+const mocks = vi.hoisted(() => ({
+  handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
+  text: vi.fn(async (_value: string) => {}),
+  files: vi.fn((_hwnd: bigint, _paths: string[]) => true),
+  response: 0
+}))
+vi.mock('electron', () => ({
+  BrowserWindow: class {
+    webContents = { mainFrame: {}, send: vi.fn() }
+    setIgnoreMouseEvents() {}
+    on() {}
+  },
+  ipcMain: { handle: (name: string, handler: (event: unknown, ...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) },
+  dialog: { showMessageBox: async () => ({ response: mocks.response }) },
+  app: {}, clipboard: {}, nativeImage: {}, screen: {}
+}))
+vi.mock('../native/win32', () => ({ hwndOf: () => 1n }))
+vi.mock('../native/fileDrop', () => ({ writeDropFilesNative: mocks.files }))
+vi.mock('../clipboard/write', () => ({ writeText: mocks.text }))
+
+describe('organization IPC', () => {
+  it('copies text selections as text and mixed selections as named files', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-organize-ipc-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      mocks.text.mockClear()
+      mocks.files.mockClear()
+      const window = new BrowserWindow()
+      const capture = new ClipboardCapture(db, window)
+      const suppress = vi.spyOn(capture, 'suppress')
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}), capture, root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const first = repo.insertOrBump({ type: 'text', content: 'first', contentHash: 'first' })
+      const second = repo.insertOrBump({ type: 'text', content: 'second', contentHash: 'second' })
+      const path = join(root, 'original.txt')
+      writeFileSync(path, 'original file')
+      const file = repo.insertOrBump({ type: 'file', contentHash: 'file', assets: [{
+        position: 0, storage: 'linked', path, original_name: 'original.txt', mime: null,
+        size_bytes: 13, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }] })
+      const copy = mocks.handlers.get('items:copy-many')!
+      await copy(event, [first.id, second.id])
+      expect(mocks.text).toHaveBeenCalledWith('first\nsecond')
+      expect(suppress).toHaveBeenCalledWith(expect.stringMatching(/^text:/))
+      await copy(event, [first.id, file.id])
+      const paths = mocks.files.mock.calls[0]![1]
+      expect(readFileSync(paths[0]!, 'utf8')).toBe('first')
+      expect(paths[1]).toBe(path)
+      expect(readFileSync(path, 'utf8')).toBe('original file')
+      expect(suppress).toHaveBeenCalledWith(expect.stringMatching(/^file:/))
+      expect(() => mocks.handlers.get('stack:get')!({ sender: {}, senderFrame: {} }, first.id)).toThrow('Invalid IPC sender')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('requires confirmation before removing images from a pinned stack', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-stack-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      const window = new BrowserWindow()
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
+        new ClipboardCapture(db, window), root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const image = repo.insertOrBump({ type: 'image', contentHash: 'image', assets: [{
+        position: 0, storage: 'linked', path: join(root, 'image.png'), original_name: 'image.png',
+        mime: null, size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }] })
+      repo.pin(image.id, true)
+      mocks.response = 0
+      const remove = mocks.handlers.get('stack:remove')!
+      expect(await remove(event, { itemId: image.id, assetIds: [image.assets![0]!.id] })).toBeNull()
+      expect(repo.get(image.id)?.assets).toHaveLength(1)
+      mocks.response = 1
+      const token = await remove(event, { itemId: image.id, assetIds: [image.assets![0]!.id] })
+      expect(typeof token).toBe('string')
+      expect(repo.get(image.id)).toBeNull()
+      await mocks.handlers.get('stack:undo-remove')!(event, token)
+      expect(repo.get(image.id)?.assets).toHaveLength(1)
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('confirms pinned file removal and undoes it without changing linked originals', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-group-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      const window = new BrowserWindow()
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
+        new ClipboardCapture(db, window), root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const paths = [join(root, 'one.txt'), join(root, 'two.txt')]
+      for (const path of paths) writeFileSync(path, 'original')
+      const group = repo.insertOrBump({ type: 'file', contentHash: 'group', assets: paths.map((path, position) => ({
+        position, storage: 'linked', path, original_name: `${position}.txt`,
+        mime: null, size_bytes: 8, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      })) })
+      repo.pin(group.id, true)
+      const remove = mocks.handlers.get('group:remove')!
+      const request = { itemId: group.id, assetIds: [group.assets![0]!.id] }
+      mocks.response = 0
+      expect(await remove(event, request)).toBeNull()
+      expect(repo.get(group.id)?.assets).toHaveLength(2)
+      mocks.response = 1
+      const token = await remove(event, request)
+      expect(repo.get(group.id)?.assets).toHaveLength(1)
+      await mocks.handlers.get('stack:undo-remove')!(event, token)
+      expect(repo.get(group.id)?.assets).toHaveLength(2)
+      expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['original', 'original'])
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})

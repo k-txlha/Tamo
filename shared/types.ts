@@ -1,5 +1,52 @@
-export type ItemType = 'text' | 'url' | 'code' | 'color' | 'image' | 'file'
+export type ItemType = 'text' | 'url' | 'color' | 'image' | 'file'
 export type ItemSource = 'clipboard' | 'drop' | 'upload' | 'manual'
+export type DockPosition = 'top' | 'left' | 'right'
+export type DockMode = 'keyboard' | 'mouse'
+export type DockState = 'opening' | 'open' | 'closing' | 'hidden' | 'indicator'
+
+export interface DockStatus {
+  position: DockPosition
+  state: DockState
+  mode: DockMode
+}
+
+export interface ItemCard {
+  id: number
+  type: ItemType
+  title: string | null
+  comment: string | null
+  preview: string | null
+  language: string | null
+  isPinned: boolean
+  lastUsedAt: number
+  assetCount: number
+  filename: string | null
+  thumbnailAssetId: number | null
+  thumbnailAssetIds: number[]
+  width: number | null
+  height: number | null
+  sizeBytes: number | null
+  storage: 'managed' | 'linked' | 'mixed' | null
+}
+
+export interface CardsPage {
+  items: ItemCard[]
+  total: number
+}
+
+export interface StackAsset {
+  id: number
+  name: string
+  caption: string | null
+  hasThumbnail: boolean
+}
+
+export interface StackDetails {
+  id: number
+  title: string | null
+  isPinned: boolean
+  assets: StackAsset[]
+}
 
 export interface ItemAsset {
   id: number

@@ -10,6 +10,8 @@ const GetWindowThreadProcessId = user32.func('uint32 GetWindowThreadProcessId(ui
 export const SetForegroundWindow = user32.func('bool SetForegroundWindow(uintptr_t hWnd)')
 export const GetClipboardSequenceNumber = user32.func('uint32 GetClipboardSequenceNumber()')
 export const GetAsyncKeyState = user32.func('int16 GetAsyncKeyState(int vKey)')
+const GetSystemMetrics = user32.func('int GetSystemMetrics(int index)')
+const SHQueryUserNotificationState = shell32.func('int32 SHQueryUserNotificationState(_Out_ int32 *state)')
 export const RegisterClipboardFormatW = user32.func('uint32 RegisterClipboardFormatW(const wchar_t *lpszFormat)')
 export const IsClipboardFormatAvailable = user32.func('bool IsClipboardFormatAvailable(uint32 format)')
 export const AddClipboardFormatListener = user32.func('bool AddClipboardFormatListener(uintptr_t hWnd)')
@@ -22,6 +24,8 @@ export const DragQueryFileW = shell32.func('uint32 DragQueryFileW(uintptr_t hDro
 const GetWindowLongPtr = user32.func('intptr_t GetWindowLongPtrW(uintptr_t hWnd, int nIndex)')
 const SetWindowLongPtr = user32.func('intptr_t SetWindowLongPtrW(uintptr_t hWnd, int nIndex, intptr_t value)')
 const kernel32 = koffi.load('kernel32.dll')
+const GetLastError = kernel32.func('uint32 GetLastError()')
+const SetLastError = kernel32.func('void SetLastError(uint32 code)')
 const GlobalLock = kernel32.func('uintptr_t GlobalLock(uintptr_t hMem)')
 const GlobalUnlock = kernel32.func('bool GlobalUnlock(uintptr_t hMem)')
 const GlobalSize = kernel32.func('size_t GlobalSize(uintptr_t hMem)')
@@ -37,8 +41,24 @@ export function hwndOf(win: BrowserWindow): bigint {
 
 export function setNoActivate(win: BrowserWindow, enabled: boolean): void {
   const hwnd = hwndOf(win)
+  SetLastError(0)
   const style = Number(GetWindowLongPtr(hwnd, GWL_EXSTYLE))
-  SetWindowLongPtr(hwnd, GWL_EXSTYLE, enabled ? style | WS_EX_NOACTIVATE : style & ~WS_EX_NOACTIVATE)
+  if (style === 0 && GetLastError() !== 0) throw new Error('Could not read window style')
+  SetLastError(0)
+  const previous = Number(SetWindowLongPtr(hwnd, GWL_EXSTYLE, enabled ? style | WS_EX_NOACTIVATE : style & ~WS_EX_NOACTIVATE))
+  if (previous === 0 && GetLastError() !== 0) throw new Error('Could not update window style')
+}
+
+export function isPrimaryMouseButtonDown(): boolean {
+  const key = GetSystemMetrics(23) ? 0x02 : 0x01
+  return (Number(GetAsyncKeyState(key)) & 0x8000) !== 0
+}
+
+export function isFullscreenOrUnavailable(): boolean {
+  const state = [0]
+  const result = Number(SHQueryUserNotificationState(state))
+  if (result < 0) throw new Error('Could not check Windows fullscreen state')
+  return state[0] === 1 || state[0] === 2 || state[0] === 3 || state[0] === 4 || state[0] === 7
 }
 
 export function readClipboardHistoryFlag(handle: bigint): boolean {

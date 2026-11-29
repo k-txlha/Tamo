@@ -9,8 +9,8 @@ describe('classify', () => {
     expect(classify('www.example.com')).toBe('url')
   })
 
-  it('classifies code and plain text', () => {
-    expect(classify('const value = 42;\nconsole.log(value);')).toBe('code')
+  it('treats code-like content as ordinary text', () => {
+    expect(classify('const value = 42;\nconsole.log(value);')).toBe('text')
     expect(classify('Hello from Whelf')).toBe('text')
   })
 })

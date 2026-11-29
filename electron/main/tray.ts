@@ -1,6 +1,9 @@
 import { Menu, Tray, nativeImage, type BrowserWindow } from 'electron'
 
-export function createTray(window: BrowserWindow, showWindow: () => void, setPaused: (paused: boolean) => void): Tray {
+export function createTray(
+  window: BrowserWindow, showWindow: () => void, setPaused: (paused: boolean) => void,
+  hideWindow: () => void = () => window.hide(), isPaused: () => boolean = () => false
+): { tray: Tray; refresh: () => void } {
   const size = 16
   const pixels = Buffer.alloc(size * size * 4)
   for (let y = 0; y < size; y += 1) {
@@ -16,12 +19,13 @@ export function createTray(window: BrowserWindow, showWindow: () => void, setPau
   const icon = nativeImage.createFromBuffer(pixels, { width: size, height: size })
   const tray = new Tray(icon)
   tray.setToolTip('Whelf')
-  tray.setContextMenu(Menu.buildFromTemplate([
+  const refresh = (): void => tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Whelf', click: showWindow },
-    { label: 'Pause capture', type: 'checkbox', click: (item) => setPaused(item.checked) },
+    { label: 'Pause capture', type: 'checkbox', checked: isPaused(), click: (item) => { setPaused(item.checked); refresh() } },
     { type: 'separator' },
     { role: 'quit' }
   ]))
-  tray.on('click', () => window.isVisible() ? window.hide() : showWindow())
-  return tray
+  refresh()
+  tray.on('click', () => window.isVisible() ? hideWindow() : showWindow())
+  return { tray, refresh }
 }
