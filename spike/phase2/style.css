@@ -1,0 +1,4 @@
+body { font: 15px "Segoe UI", sans-serif; margin: 24px; }
+li { display: flex; gap: 12px; align-items: center; padding: 8px; }
+button { padding: 6px 12px; }
+#status { min-height: 1.5em; }

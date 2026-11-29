@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self'">
+    <title>Whelf Phase 2 diagnostic</title>
+    <link rel="stylesheet" href="./style.css">
+  </head>
+  <body>
+    <h1>Phase 2 diagnostic</h1>
+    <p>Separate test database. Use harmless clipboard content only.</p>
+    <p>Copy in another app, then return here. Rows show metadata only.</p>
+    <p id="status" role="status"></p>
+    <button id="refresh" type="button">Refresh</button>
+    <p>Privacy flags: each button copies harmless test text with one privacy marker.</p>
+    <button class="flag" data-flag="exclude" type="button">Test monitor exclusion</button>
+    <button class="flag" data-flag="history" type="button">Test history disabled</button>
+    <button class="flag" data-flag="ignore" type="button">Test viewer ignore</button>
+    <ul id="items"></ul>
+    <script type="module" src="./renderer.ts"></script>
+  </body>
+</html>
