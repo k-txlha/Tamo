@@ -865,7 +865,13 @@ export function App() {
         <button role="menuitem" onClick={() => {
           const item = menu.item
           setMenu(null)
-          if (item.type === 'text') void window.whelf.openText(item.id).catch(reportError)
+          if (item.type === 'text') {
+            if (typeof window.whelf.openText !== 'function') {
+              reportError(new Error('Text Open requires a full restart. Quit Whelf from the system tray, then start it again.'))
+            } else {
+              void window.whelf.openText(item.id).catch(reportError)
+            }
+          }
           else if (item.type === 'url') void window.whelf.openPreviewUrl(item.id).catch(reportError)
           else void window.whelf.getItem(item.id).then((value) => {
             if (!value || value.assets?.length !== 1) throw new Error('This item does not contain a single file')
