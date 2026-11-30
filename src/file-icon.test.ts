@@ -1,6 +1,6 @@
 import { File, FileArchive, FileCode, FileSpreadsheet, FileText, Folder } from 'lucide-react'
 import { describe, expect, it } from 'vitest'
-import { fileIcon } from './file-icon'
+import { fileIcon, fileTypeLabel } from './file-icon'
 
 describe('file icons', () => {
   it('uses icons for common file types regardless of extension case', () => {
@@ -15,5 +15,16 @@ describe('file icons', () => {
     expect(fileIcon('unknown.custom', 1)).toBe(File)
     expect(fileIcon('README', 1)).toBe(File)
     expect(fileIcon(null, 1)).toBe(File)
+  })
+
+  it('labels file extensions and groups, with a fallback for files without an extension', () => {
+    expect(fileTypeLabel('report.PDF', 1)).toBe('pdf')
+    expect(fileTypeLabel('archive.tar.gz', 1)).toBe('gz')
+    expect(fileTypeLabel('file.longextensionname', 1)).toBe('longextensionname')
+    expect(fileTypeLabel('report.pdf', 3)).toBe('3 files')
+    expect(fileTypeLabel('.gitignore', 1)).toBe('File')
+    expect(fileTypeLabel('README', 1)).toBe('File')
+    expect(fileTypeLabel('file.', 1)).toBe('File')
+    expect(fileTypeLabel(null, 1)).toBe('File')
   })
 })

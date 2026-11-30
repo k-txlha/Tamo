@@ -5,7 +5,7 @@ import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
-import { fileIcon } from './file-icon'
+import { fileIcon, fileTypeLabel } from './file-icon'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
@@ -39,16 +39,9 @@ function relativeTime(timestamp: number): string {
   return `${Math.floor(minutes / 1440)}d`
 }
 
-function sizeLabel(size: number | null): string {
-  if (size === null) return ''
-  if (size < 1024) return `${size} B`
-  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
-  return `${(size / (1024 * 1024)).toFixed(1)} MB`
-}
-
 function CardContent({ item }: { item: ItemCard }) {
   if (item.type === 'image') {
-    return <div className="image-content">
+    return <div className={`image-content ${item.assetCount > 1 ? 'image-stack' : ''}`}>
       {item.assetCount > 1 && item.thumbnailAssetIds.length > 1
         ? <div className="stack-thumbnails">{item.thumbnailAssetIds.map((id) =>
           <img key={id} draggable={false} loading="lazy" src={`whelf://thumbnail/${id}`} alt="" />)}</div>
@@ -61,7 +54,7 @@ function CardContent({ item }: { item: ItemCard }) {
   }
   if (item.type === 'file') {
     const Icon = fileIcon(item.filename, item.assetCount)
-    return <div className="file-content"><Icon size={56} aria-hidden="true" /><strong>{item.title || item.filename || 'File'}</strong><span>{item.assetCount > 1 ? `${item.assetCount} files` : sizeLabel(item.sizeBytes)}</span></div>
+    return <div className="file-content"><Icon size={72} aria-hidden="true" /></div>
   }
   if (item.type === 'color') {
     const color = item.preview?.trim() || ''
@@ -92,6 +85,9 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
   action?: 'copy' | 'paste'
 }) {
   const label = item.type === 'url' ? 'Link' : item.type[0]!.toUpperCase() + item.type.slice(1)
+  const fileName = item.title || item.filename || 'File'
+  const fileType = item.type === 'file' ? fileTypeLabel(item.filename, item.assetCount) : null
+  const showFileType = item.assetCount <= 1 || fileType !== fileName
   return <div className={`card ${selected ? 'selected' : ''} ${checked ? 'checked' : ''} ${isNew ? 'new' : ''}`}
     role="option" aria-selected={selected} data-item-id={item.id} data-item-type={item.type}
     title={item.type === 'image' || item.type === 'file' ? 'Alt-drag onto another card to combine' : undefined}
@@ -114,9 +110,14 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
         ? event.clientY > bounds.top + bounds.height / 2
         : event.clientX > bounds.left + bounds.width / 2)
     }}>
-    <button className="card-main" disabled={disabled} onClick={onPaste} aria-label={`${action === 'copy' ? 'Copy' : 'Paste'} ${item.title || label}`}>
+    <button className="card-main" disabled={disabled} onClick={onPaste} aria-label={`${action === 'copy' ? 'Copy' : 'Paste'} ${item.title || item.filename || label}`}>
       <CardContent item={item} />
-      <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>
+      {item.type === 'file'
+        ? <div className="file-footer">
+          {(showFileType || item.comment) && <div className="file-meta">{showFileType && <span className="type-file">{fileType}</span>}{item.comment && <span className="file-comment" title={item.comment}>{item.comment}</span>}</div>}
+          <div className="file-name-row"><strong title={fileName}>{fileName}</strong><time>{relativeTime(item.lastUsedAt)}</time></div>
+        </div>
+        : <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>}
     </button>
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
       aria-pressed={checked} title="Select for multi-item drag; Alt-drag to combine" onClick={onSelect}>{checked && <Check size={12} />}</button>
