@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, globalShortcut, nativeTheme, powerMonitor, 
 import { join } from 'node:path'
 import initSql from '../db/migrations/001_init.sql?raw'
 import removeCodeSql from '../db/migrations/002_remove_code_items.sql?raw'
+import originalPathsSql from '../db/migrations/003_original_paths.sql?raw'
 import { defaultDatabasePath, openDb } from '../db/connection'
 import { registerIpc } from './ipc'
 import { createTray } from './tray'
@@ -58,7 +59,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     let db
     try {
-      db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql])
+      db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql, originalPathsSql])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown database error'
       dialog.showErrorBox('Whelf could not open its database', message)
@@ -140,7 +141,7 @@ if (!app.requestSingleInstanceLock()) {
     if (preferences.clearOnRestart && repository.clear(null).length) purge.schedule()
     policies.schedule()
     registerDragIpc(db, window, dock, app.getPath('userData'), purge.schedule, policies.schedule, () => preferences.copyLimitBytes)
-    void cleanOldDragStaging(app.getPath('userData')).catch(() => {
+    void cleanOldDragStaging(app.getPath('userData'), db).catch(() => {
       console.error('Could not clean old drag staging files')
     })
     registerThumbnailProtocol(db, join(app.getPath('userData'), 'thumbs'))

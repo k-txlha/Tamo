@@ -44,6 +44,7 @@ export interface StackAsset {
 export interface StackDetails {
   id: number
   title: string | null
+  comment: string | null
   isPinned: boolean
   assets: StackAsset[]
 }
@@ -54,6 +55,7 @@ export interface ItemAsset {
   position: number
   storage: 'managed' | 'linked'
   path: string
+  original_path?: string | null
   original_name: string
   mime: string | null
   size_bytes: number

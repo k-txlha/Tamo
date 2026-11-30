@@ -1,11 +1,12 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Braces, Check, Clipboard, Expand, File, FolderOpen, Image, Link, MessageSquare, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
+import { Braces, Check, Clipboard, Expand, ExternalLink, File, FolderOpen, Image, Link, MessageSquare, Palette, Pencil, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
 import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
+import { colorValues } from './preview-utils'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
@@ -61,25 +62,26 @@ function CardContent({ item }: { item: ItemCard }) {
     return <div className="color-content" style={{ backgroundColor: CSS.supports('color', color) ? color : '#333' }}><span>{color}</span></div>
   }
   if (item.type === 'url') {
-    let domain = 'Link'
+    let domain = ''
     let title = item.preview || ''
-    if (URL.canParse(title)) {
-      const url = new URL(title)
+    const candidate = /^www\./i.test(title) ? `https://${title}` : title
+    if (URL.canParse(candidate)) {
+      const url = new URL(candidate)
       domain = url.hostname
-      title = (url.pathname.split('/').filter(Boolean).pop() || url.hostname).replaceAll(/[-_]/g, ' ').replaceAll('%20', ' ')
+      title = (url.pathname.split('/').filter(Boolean).pop() || '').replaceAll(/[-_]/g, ' ').replaceAll('%20', ' ')
     }
-    return <div className="url-content"><span>{domain}</span><strong>{title}</strong><small>{item.preview}</small></div>
+    return <div className="url-content">{domain && <span>{domain}</span>}{title && <strong>{title}</strong>}</div>
   }
   return <div className="text-content">{item.preview}</div>
 }
 
-function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onSelect, onPrepare, onDrag, onDragEnd, onPin, onOpenStack, onMenu, onReorder }: {
+function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onSelect, onPrepare, onDrag, onDragEnd, onPin, onMenu, onReorder }: {
   item: ItemCard; selected: boolean; checked: boolean; disabled: boolean; isNew: boolean
   side: boolean
   onPaste: (event: React.MouseEvent) => void; onSelect: () => void
   onPrepare: () => void; onDrag: (event: React.DragEvent) => void
   onDragEnd: () => void
-  onPin: () => void; onOpenStack: () => void
+  onPin: () => void
   onMenu: (event: React.MouseEvent) => void
   onReorder: (source: number, after: boolean) => void
   action?: 'copy' | 'paste'
@@ -117,14 +119,12 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
           {(showFileType || item.comment) && <div className="file-meta">{showFileType && <span className="type-file">{fileType}</span>}{item.comment && <span className="file-comment" title={item.comment}>{item.comment}</span>}</div>}
           <div className="file-name-row"><strong title={fileName}>{fileName}</strong><time>{relativeTime(item.lastUsedAt)}</time></div>
         </div>
-        : <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>}
+        : <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.type === 'url' ? item.comment : item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>}
     </button>
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
       aria-pressed={checked} title="Select for multi-item drag; Alt-drag to combine" onClick={onSelect}>{checked && <Check size={12} />}</button>
     <button className={`pin-action ${item.isPinned ? 'pinned' : ''}`} disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
       aria-label={item.isPinned ? 'Unpin item' : 'Pin item'} onClick={onPin}><Pin size={14} /></button>
-    {(item.type === 'image' || item.type === 'file') && item.assetCount > 1 &&
-      <button className="stack-open" onClick={onOpenStack}>{item.type === 'image' ? 'Open stack' : 'Open group'}</button>}
     {item.isPinned && <button className="pin-handle" title="Drag to reorder pinned items" aria-label="Drag to reorder pinned item"
       draggable onDragStart={(event) => {
         event.stopPropagation()
@@ -156,6 +156,8 @@ export function App() {
   const [stackId, setStackId] = useState<number | null>(null)
   const [groupId, setGroupId] = useState<number | null>(null)
   const [previewId, setPreviewId] = useState<number | null>(null)
+  const [previewEditing, setPreviewEditing] = useState(false)
+  const [previewAssetId, setPreviewAssetId] = useState<number | undefined>()
   const [previewKey, setPreviewKey] = useState(0)
   const [editing, setEditing] = useState(false)
   const [settingsInfo, setSettingsInfo] = useState<SettingsInfo | null>(null)
@@ -201,11 +203,20 @@ export function App() {
     setPreviewId(null)
     window.whelf.setPreviewVisible(false).catch(reportError)
   }, [reportError])
-  const openPreview = useCallback((id: number) => {
+  const openPreview = useCallback((id: number, assetId?: number) => {
     setMenu(null)
-    void window.whelf.setPreviewVisible(true).then(() => setPreviewId(id)).catch(reportError)
+    void window.whelf.setPreviewVisible(true).then(() => { setPreviewEditing(false); setPreviewAssetId(assetId); setPreviewId(id) }).catch(reportError)
+  }, [reportError])
+  const openEditor = useCallback((id: number) => {
+    setMenu(null)
+    void window.whelf.setPreviewVisible(true).then(() => {
+      setPreviewAssetId(undefined)
+      setPreviewEditing(true)
+      setPreviewId(id)
+    }).catch(reportError)
   }, [reportError])
   const previewSaved = useCallback((id: number) => {
+    setPreviewEditing(false)
     setPreviewId(id)
     setPreviewKey((value) => value + 1)
     refresh()
@@ -645,7 +656,7 @@ export function App() {
       }
       if (!input && !event.ctrlKey && !event.altKey && !event.metaKey && itemsRef.current[selected]) {
         const item = itemsRef.current[selected]!
-        if (event.key === ' ') {
+        if (event.key === ' ' && item.type !== 'file' && item.type !== 'color') {
           event.preventDefault()
           openPreview(item.id)
           return
@@ -793,7 +804,6 @@ export function App() {
                     action={settingsInfo?.preferences.clickAction} onPrepare={() => prepare(item)}
                     onDrag={(event) => startDrag(event, item)} onDragEnd={() => { mergeDrag.current = null }} onSelect={() => toggleSelection(item.id)}
                     onPin={() => pin(item)}
-                    onOpenStack={() => item.type === 'image' ? setStackId(item.id) : setGroupId(item.id)}
                     onReorder={(source, after) => window.whelf.reorderPin(source, item.id, after).catch(reportError)}
                     onMenu={(event) => {
                       event.preventDefault()
@@ -817,11 +827,13 @@ export function App() {
             </div>
           </div>
           {scrolled && <button className="back-start" onClick={() => railRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' })}>Back to start</button>}
-          {stackId !== null && <StackPanel itemId={stackId} version={version} onClose={closeStack}
+          {stackId !== null && <StackPanel itemId={stackId} side={side} version={version} onClose={closeStack}
             onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            onPreview={(assetId) => openPreview(stackId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} image${count === 1 ? '' : 's'}.` })} />}
-          {groupId !== null && <StackPanel itemId={groupId} kind="file" version={version} onClose={closeGroup}
+          {groupId !== null && <StackPanel itemId={groupId} kind="file" side={side} version={version} onClose={closeGroup}
             onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            onPreview={(assetId) => openPreview(groupId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} file${count === 1 ? '' : 's'}.` })} />}
           {settingsOpen && settingsInfo && <Settings info={settingsInfo} position={status.position} onInfo={setSettingsInfo}
             onClose={() => setSettingsOpen(false)} onError={reportError} />}
@@ -837,12 +849,36 @@ export function App() {
         <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}><X size={15} />Unselect all</button>
       </>}
       <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>
+      {menu.item.type === 'text' && <button role="menuitem" onClick={() => openEditor(menu.item.id)}><Pencil size={15} />Edit</button>}
+      {menu.item.type === 'color' && <button role="menuitem" onClick={() => {
+        const id = menu.item.id
+        setMenu(null)
+        void window.whelf.getItem(id).then((item) => {
+          if (!item || item.type !== 'color' || !item.content) throw new Error('Color no longer exists')
+          const color = colorValues(item.content.trim())
+          if (!color) throw new Error('Color cannot be converted')
+          return window.whelf.copyPreviewText(color.rgb)
+        }).catch(reportError)
+      }}><Clipboard size={15} />Copy RGB</button>}
+      {(menu.item.type === 'text' || menu.item.type === 'url' ||
+        ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1)) &&
+        <button role="menuitem" onClick={() => {
+          const item = menu.item
+          setMenu(null)
+          if (item.type === 'text') void window.whelf.openText(item.id).catch(reportError)
+          else if (item.type === 'url') void window.whelf.openPreviewUrl(item.id).catch(reportError)
+          else void window.whelf.getItem(item.id).then((value) => {
+            if (!value || value.assets?.length !== 1) throw new Error('This item does not contain a single file')
+            return window.whelf.openPreviewFile(value.assets[0]!.id)
+          }).catch(reportError)
+        }}><ExternalLink size={15} />Open</button>}
       <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
       {(menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && <>
         <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
         <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
       </>}
-      <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>
+      {menu.item.type !== 'file' && menu.item.type !== 'color' &&
+        <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>}
       {menu.item.type === 'image' && menu.item.assetCount > 1 && <button role="menuitem" onClick={() => { setStackId(menu.item.id); setMenu(null) }}><Image size={15} />Open stack</button>}
       {menu.item.type === 'file' && menu.item.assetCount > 1 &&
         <button role="menuitem" onClick={() => { setGroupId(menu.item.id); setMenu(null) }}><File size={15} />Open group</button>}
@@ -861,7 +897,7 @@ export function App() {
       </div>
     </form>}
     {previewId !== null && <Suspense fallback={<div className="preview" role="status">Loading preview…</div>}>
-      <Preview key={`${previewId}:${previewKey}`} itemId={previewId}
+      <Preview key={`${previewId}:${previewKey}:${previewAssetId ?? ''}:${previewEditing}`} itemId={previewId} initialAssetId={previewAssetId} initialEditing={previewEditing}
         preferences={settingsInfo?.preferences ?? null}
         onClose={closePreview} onError={reportError} onEditingChange={setEditing} onSaved={previewSaved} />
     </Suspense>}

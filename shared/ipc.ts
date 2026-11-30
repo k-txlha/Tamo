@@ -30,6 +30,7 @@ export interface WhelfApi {
   importBackup: () => Promise<{ imported: number; conflicts: number; skippedCode: number } | null>
   hideDock: () => Promise<void>
   copyItem: (id: number) => Promise<boolean>
+  copyAsset: (itemId: number, assetId: number) => Promise<void>
   pasteItem: (id: number) => Promise<boolean>
   pastePlainItem: (id: number) => Promise<boolean>
   onItemsChanged: (callback: (itemId: number) => void) => () => void
@@ -58,8 +59,8 @@ export interface WhelfApi {
   mergeStack: (ids: number[]) => Promise<void>
   mergeFileItems: (target: number, ids: number[]) => Promise<void>
   setStackCaption: (itemId: number, assetId: number, caption: string | null) => Promise<void>
-  reorderStack: (itemId: number, assetIds: number[]) => Promise<void>
   splitStack: (itemId: number, assetIds: number[]) => Promise<number[]>
+  splitFileGroup: (itemId: number, assetIds: number[]) => Promise<number[]>
   removeStackImages: (itemId: number, assetIds: number[]) => Promise<string | null>
   removeGroupFiles: (itemId: number, assetIds: number[]) => Promise<string | null>
   undoStackRemoval: (token: string) => Promise<void>
@@ -70,8 +71,10 @@ export interface WhelfApi {
   openPreviewUrl: (id: number) => Promise<void>
   getFileIcon: (assetId: number) => Promise<string>
   openPreviewFile: (assetId: number) => Promise<void>
+  openText: (itemId: number) => Promise<void>
   showPreviewFile: (assetId: number) => Promise<void>
   showItemFile: (itemId: number) => Promise<void>
   copyItemPath: (itemId: number) => Promise<void>
+  copyAssetPath: (assetId: number) => Promise<void>
   onIngestProgress: (callback: (progress: { index: number; count: number; copied: number; total: number }) => void) => () => void
 }

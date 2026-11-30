@@ -1,3 +1,34 @@
+import type { Item, ItemAsset } from '../shared/types'
+
+export function colorValues(value: string): { hex: string; rgb: string; hsl: string } | null {
+  if (!CSS.supports('color', value)) return null
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (!context) throw new Error('Color conversion is unavailable')
+  context.fillStyle = value
+  context.fillRect(0, 0, 1, 1)
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+  if (r === undefined || g === undefined || b === undefined || a === undefined) throw new Error('Could not read color')
+  const alpha = Math.round(a / 255 * 1000) / 1000
+  const hex = `#${[r, g, b, ...(a === 255 ? [] : [a])].map((part) => part.toString(16).padStart(2, '0')).join('')}`.toUpperCase()
+  const [h, s, l] = rgbToHsl(r, g, b)
+  return {
+    hex,
+    rgb: a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`,
+    hsl: a === 255 ? `hsl(${h}, ${s}%, ${l}%)` : `hsla(${h}, ${s}%, ${l}%, ${alpha})`
+  }
+}
+
+export function previewHeading(item: Pick<Item, 'type' | 'title' | 'comment'> | null,
+  asset: Pick<ItemAsset, 'caption' | 'original_name'> | undefined, editing: boolean, isGroup: boolean): string {
+  if (!editing && (item?.type === 'image' || item?.type === 'file')) {
+    return asset?.caption?.trim() || (!isGroup && (item.comment?.trim() || item.title?.trim())) ||
+      asset?.original_name?.trim() || `Preview ${item.type}`
+  }
+  return `${editing ? 'Edit' : 'Preview'} ${item?.type ?? ''}`.trim()
+}
+
 export function cleanUrl(value: string): string {
   const trimmed = value.trim()
   const prefix = /^www\./i.test(trimmed)

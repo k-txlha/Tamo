@@ -11,6 +11,9 @@ export function isOwnedStoragePath(root: string, directory: 'assets' | 'thumbs',
 }
 
 export function linkedStorageReferences(db: Database.Database): Set<string> {
-  const rows = db.prepare("SELECT path FROM item_assets WHERE storage = 'linked'").all() as Array<{ path: string }>
+  const rows = db.prepare(`
+    SELECT path FROM item_assets WHERE storage = 'linked'
+    UNION SELECT original_path AS path FROM item_assets WHERE original_path IS NOT NULL
+  `).all() as Array<{ path: string }>
   return new Set(rows.map((row) => storageKey(row.path)))
 }

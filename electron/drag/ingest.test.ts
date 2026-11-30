@@ -18,7 +18,9 @@ describe('file ingestion', () => {
   it('saves small files, links large drops and protects uploads without changing sources', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-ingest-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const small = join(root, 'small.txt')
       const large = join(root, 'large.txt')
@@ -31,6 +33,7 @@ describe('file ingestion', () => {
       const dropped = (await service.files([large], 'drop'))[0]!
       expect(uploaded.is_pinned).toBe(1)
       expect(uploaded.assets?.[0]?.storage).toBe('managed')
+      expect(uploaded.assets?.[0]?.original_path).toBe(small)
       expect(readFileSync(uploaded.assets![0]!.path, 'utf8')).toBe('example')
       expect(readFileSync(small, 'utf8')).toBe('example')
       expect(dropped.assets?.[0]?.storage).toBe('linked')
@@ -47,7 +50,9 @@ describe('file ingestion', () => {
   it('rolls back the entire import if a later file or grouping fails', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-ingest-atomic-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const file = join(root, 'first.txt')
       writeFileSync(file, 'original')
@@ -69,7 +74,9 @@ describe('file ingestion', () => {
   it('requires an explicit choice before linking an oversized upload', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-upload-limit-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const path = join(root, 'original.txt')
       writeFileSync(path, 'large')
@@ -87,7 +94,9 @@ describe('file ingestion', () => {
   it('does not overwrite a linked original at a managed copy destination', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-ingest-linked-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const input = join(root, 'input.txt')
       writeFileSync(input, 'input content')

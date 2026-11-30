@@ -1,11 +1,14 @@
 import { app, dialog, ipcMain, nativeImage, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
-import { realpath, stat } from 'node:fs/promises'
-import { extname } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { mkdir, realpath, stat, writeFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
 import type Database from 'better-sqlite3'
 import { ItemsRepository } from '../db/items.repo'
 import { ClipboardCapture, normalizedText, sha256 } from '../clipboard/capture'
 import { writeText } from '../clipboard/write'
 import type { DockController } from './dock'
+import { prepareDrag } from '../drag/dragOut'
+import type { ItemAsset } from '../../shared/types'
 
 const executableExtensions = new Set([
   '.exe', '.com', '.scr', '.msi', '.msp', '.bat', '.cmd', '.ps1', '.psm1', '.psd1',
@@ -41,6 +44,20 @@ export function registerPreviewIpc(
     `).get(value) as { path: string } | undefined
     if (!row) throw new Error('File no longer exists')
     return row.path
+  }
+  const assetForOpen = (value: unknown): ItemAsset => {
+    if (!validId(value)) throw new Error('Invalid asset id')
+    const asset = db.prepare(`
+      SELECT a.* FROM item_assets a JOIN items i ON i.id = a.item_id
+      WHERE a.id = ? AND i.deleted_at IS NULL AND i.type IN ('image', 'file')
+    `).get(value) as ItemAsset | undefined
+    if (!asset) throw new Error('File no longer exists')
+    return asset
+  }
+  const originalPath = (asset: ItemAsset): string => {
+    const path = asset.storage === 'linked' ? asset.path : asset.original_path
+    if (!path) throw new Error('Original file location is unavailable')
+    return path
   }
   const singleItemPath = (value: unknown): string => {
     if (!validId(value)) throw new Error('Invalid item id')
@@ -129,11 +146,11 @@ export function registerPreviewIpc(
     if (icon.isEmpty()) throw new Error('Could not load a file icon')
     return icon.toDataURL()
   })
-  ipcMain.handle('preview:open-file', async (event, value: unknown) => {
-    validate(event)
-    const path = assetPath(value)
+  const openAsset = async (value: unknown): Promise<void> => {
+    const asset = assetForOpen(value)
+    const path = asset.path
     const resolved = await realpath(path)
-    if (executableExtensions.has(extname(path).toLowerCase()) || executableExtensions.has(extname(resolved).toLowerCase())) {
+    if ([path, resolved, asset.original_name].some((name) => executableExtensions.has(extname(name).toLowerCase()))) {
       const releaseDialog = dock.hold()
       try {
         const answer = await dialog.showMessageBox(window, {
@@ -147,24 +164,54 @@ export function registerPreviewIpc(
       }
       if (await realpath(assetPath(value)) !== resolved) throw new Error('File changed while confirming')
     }
-    const error = await shell.openPath(resolved)
+    const target = asset.storage === 'managed'
+      ? (await prepareDrag(db, app.getPath('userData'), [asset.item_id], Number.POSITIVE_INFINITY, [asset.id])).paths[0]!
+      : resolved
+    const error = await shell.openPath(target)
     if (error) throw new Error(`Could not open file: ${error}`)
+  }
+  ipcMain.handle('preview:open-file', async (event, value: unknown) => {
+    validate(event)
+    await openAsset(value)
+  })
+  ipcMain.handle('preview:open-text', async (event, value: unknown) => {
+    validate(event)
+    if (!validId(value)) throw new Error('Invalid item id')
+    const item = items.get(value)
+    if (!item || item.type !== 'text' || item.content === null) throw new Error('Text no longer exists')
+    const folder = join(app.getPath('userData'), 'drag-temp', `${Date.now()}-${randomUUID()}`)
+    await mkdir(folder, { recursive: true })
+    const path = join(folder, `Whelf-${item.id}.txt`)
+    await writeFile(path, item.content, { flag: 'wx' })
+    const error = await shell.openPath(path)
+    if (error) throw new Error(`Could not open text: ${error}`)
   })
   ipcMain.handle('preview:show-file', async (event, value: unknown) => {
     validate(event)
-    const path = assetPath(value)
+    const path = originalPath(assetForOpen(value))
     await stat(path)
     shell.showItemInFolder(path)
   })
   ipcMain.handle('preview:show-item-file', async (event, value: unknown) => {
     validate(event)
-    const path = singleItemPath(value)
+    if (!validId(value)) throw new Error('Invalid item id')
+    const item = items.get(value)
+    if (!item || (item.type !== 'file' && item.type !== 'image') || item.assets?.length !== 1) {
+      throw new Error('This item does not contain a single file')
+    }
+    const path = originalPath(item.assets[0]!)
     await stat(path)
     shell.showItemInFolder(path)
   })
   ipcMain.handle('preview:copy-item-path', async (event, value: unknown) => {
     validate(event)
     const path = singleItemPath(value)
+    capture.suppress(`text:${sha256(Buffer.from(normalizedText(path), 'utf8'))}`)
+    await writeText(path)
+  })
+  ipcMain.handle('preview:copy-asset-path', async (event, value: unknown) => {
+    validate(event)
+    const path = assetPath(value)
     capture.suppress(`text:${sha256(Buffer.from(normalizedText(path), 'utf8'))}`)
     await writeText(path)
   })

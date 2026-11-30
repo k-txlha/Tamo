@@ -38,7 +38,9 @@ describe('drag IPC', () => {
   it('groups multiple uploads without modifying existing cards and supports mixed file removal', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-upload-group-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const image = join(root, 'image.png')
       const document = join(root, 'document.txt')
@@ -76,7 +78,9 @@ describe('drag IPC', () => {
   it('creates an image stack when every uploaded file is an image', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-upload-images-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const paths = [join(root, 'one.png'), join(root, 'two.png')]
       paths.forEach((path, index) => writeFileSync(path, `image ${index}`))
@@ -98,7 +102,9 @@ describe('drag IPC', () => {
   it('invalidates evicted tokens and ignores its own background drop', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-drag-ipc-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mocks.send.mockClear()
       mocks.startDrag.mockClear()
@@ -155,7 +161,9 @@ describe('drag IPC', () => {
   it('accepts duplicate image drops and a drop onto the same image', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-drop-duplicates-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
@@ -178,7 +186,9 @@ describe('drag IPC', () => {
   it('combines an internal mixed selection onto a file card without changing linked originals', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-drag-combine-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mocks.startDrag.mockClear()
       const window = new BrowserWindow()
@@ -222,7 +232,9 @@ describe('drag IPC', () => {
   it('imports an external file dropped over a file card without grouping it', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-external-file-drop-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
@@ -249,7 +261,9 @@ describe('drag IPC', () => {
   it('rejects browser files over the copy limit rather than linking temporary files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-drop-limit-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root,
@@ -262,6 +276,7 @@ describe('drag IPC', () => {
         target: null, stack: false })
       const asset = new ItemsRepository(db).list(null)[0]!.assets![0]!
       expect(asset.storage).toBe('managed')
+      expect(asset.original_path).toBeNull()
       expect(readFileSync(asset.path, 'utf8')).toBe('AB')
     } finally {
       db.close()

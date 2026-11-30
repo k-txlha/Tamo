@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, stat, writeFile } from 'node:fs/promises'
-import { basename, isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { nativeImage } from 'electron'
 import type { BrowserWindow } from 'electron'
 import type Database from 'better-sqlite3'
@@ -44,11 +44,12 @@ export class IngestService {
     finalize?: (items: Item[]) => void,
     copyLimit = this.getCopyLimit(),
     allowLargeLinks: ReadonlySet<string> = new Set(),
-    groupUpload = false
+    groupUpload = false,
+    unavailableOrigins: ReadonlySet<string> = new Set()
   ): Promise<Item[]> {
     const releases: Array<() => void> = []
     try {
-      return await this.ingestFiles(paths, source, allowLargeCopies, allowLargeLinks, releases, copyLimit, finalize, groupUpload)
+      return await this.ingestFiles(paths, source, allowLargeCopies, allowLargeLinks, releases, copyLimit, finalize, groupUpload, unavailableOrigins)
     } finally {
       for (const release of releases) release()
     }
@@ -62,7 +63,8 @@ export class IngestService {
     releases: Array<() => void>,
     copyLimit: number,
     finalize?: (items: Item[]) => void,
-    groupUpload = false
+    groupUpload = false,
+    unavailableOrigins: ReadonlySet<string> = new Set()
   ): Promise<Item[]> {
     const inputs: ItemInput[] = []
     const sourcePaths = new Set(paths.map(storageKey))
@@ -111,6 +113,11 @@ export class IngestService {
       }
       const asset: AssetInput = {
         position: 0, storage: managed ? 'managed' : 'linked', path: copy?.path ?? path,
+        original_path: managed && !unavailableOrigins.has(path) &&
+          (() => {
+            const fromStaging = relative(join(this.root, 'drag-temp'), path)
+            return fromStaging === '..' || fromStaging.startsWith(`..${sep}`) || isAbsolute(fromStaging)
+          })() ? path : null,
         original_name: basename(path), mime: null, size_bytes: copy?.size ?? info.size,
         sha256: copy?.sha256 ?? null, width: null, height: null, thumb_path: thumbPath, caption: null
       }

@@ -19,6 +19,7 @@ function validateExistingSchema(db: Database.Database, version: number): void {
     settings: ['key', 'value'],
     items_fts: ['title', 'content', 'comment', 'filenames']
   }
+  if (version >= 3) expected.item_assets!.push('original_path')
 
   for (const [table, required] of Object.entries(expected)) {
     const columns = db.pragma(`table_info(${table})`) as Array<{ name: string }>

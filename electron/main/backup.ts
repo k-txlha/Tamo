@@ -63,6 +63,10 @@ function validateAsset(asset: ItemAsset): void {
     throw new Error('Backup contains an invalid asset')
   }
   if (asset.storage === 'linked' && !isAbsolute(asset.path)) throw new Error('Backup contains an invalid linked path')
+  if (asset.original_path != null && (typeof asset.original_path !== 'string' ||
+    asset.original_path.length > 32_767 || !isAbsolute(asset.original_path))) {
+    throw new Error('Backup contains an invalid original path')
+  }
 }
 
 export async function exportBackup(db: Database.Database, root: string, destination: string): Promise<void> {
@@ -118,12 +122,15 @@ export async function importBackup(db: Database.Database, root: string, source: 
     const backup = new Database(databasePath, { readonly: true, fileMustExist: true })
     try {
       backup.pragma('trusted_schema = OFF')
-      if (![1, 2].includes(backup.pragma('user_version', { simple: true }) as number) ||
+      const version = backup.pragma('user_version', { simple: true }) as number
+      if (![1, 2, 3].includes(version) ||
         backup.pragma('quick_check', { simple: true }) !== 'ok') throw new Error('Backup database is invalid or unsupported')
       for (const table of ['items', 'item_assets']) {
         const row = backup.prepare('SELECT type FROM sqlite_master WHERE name = ?').get(table) as { type: string } | undefined
         if (row?.type !== 'table') throw new Error('Backup database has an invalid schema')
       }
+      if (version >= 3 && !(backup.pragma('table_info(item_assets)') as Array<{ name: string }>)
+        .some((column) => column.name === 'original_path')) throw new Error('Backup database has an invalid schema')
       const rows = backup.prepare('SELECT * FROM items WHERE deleted_at IS NULL ORDER BY is_pinned DESC, pin_order, id').all() as Item[]
       const supported = rows.filter((row) => (row as { type: string }).type !== 'code')
       const skippedCode = rows.length - supported.length
@@ -137,7 +144,10 @@ export async function importBackup(db: Database.Database, root: string, source: 
       const candidates = items.filter((item) => !existing.get(item.content_hash))
       const linkedPaths = linkedStorageReferences(db)
       for (const item of candidates) {
-        for (const asset of item.assets) if (asset.storage === 'linked') linkedPaths.add(storageKey(asset.path))
+        for (const asset of item.assets) {
+          if (asset.storage === 'linked') linkedPaths.add(storageKey(asset.path))
+          if (asset.original_path) linkedPaths.add(storageKey(asset.original_path))
+        }
       }
       const files = new Map<string, { source: string; target: string }>()
       for (const item of candidates) {
@@ -196,8 +206,8 @@ export async function importBackup(db: Database.Database, root: string, source: 
            is_sensitive, use_count, created_at, updated_at, last_used_at, deleted_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`)
         const addAsset = db.prepare(`INSERT INTO item_assets
-          (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption, original_path)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         const index = db.prepare(`INSERT INTO items_fts (rowid, title, content, comment, filenames)
           SELECT i.id, i.title, i.content, i.comment,
             (SELECT group_concat(a.original_name || ' ' || coalesce(a.caption,''), ' ') FROM item_assets a WHERE a.item_id = i.id)
@@ -216,7 +226,7 @@ export async function importBackup(db: Database.Database, root: string, source: 
             const path = asset.storage === 'managed' ? join(root, 'assets', basename(asset.path)) : asset.path
             const thumb = asset.thumb_path ? join(root, 'thumbs', basename(asset.thumb_path)) : null
             addAsset.run(id, asset.position, asset.storage, path, asset.original_name, asset.mime, asset.size_bytes,
-              asset.sha256, asset.width, asset.height, thumb, asset.caption)
+              asset.sha256, asset.width, asset.height, thumb, asset.caption, asset.original_path ?? null)
           }
           index.run(id)
           imported += 1

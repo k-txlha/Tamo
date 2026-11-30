@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import type Database from 'better-sqlite3'
 import { ItemsRepository } from '../db/items.repo'
 import { isSafeFilename } from './storage'
+import { linkedStorageReferences, storageKey } from '../main/storage-paths'
+import { withStorageLock } from '../main/storage-lock'
 
 export interface PreparedDrag {
   ids: number[]
@@ -113,7 +115,7 @@ function safeUrl(text: string): string {
   return candidate
 }
 
-export async function cleanOldDragStaging(root: string, now = Date.now()): Promise<void> {
+export async function cleanOldDragStaging(root: string, db: Database.Database, now = Date.now()): Promise<void> {
   const directory = join(root, 'drag-temp')
   let entries
   try {
@@ -122,9 +124,15 @@ export async function cleanOldDragStaging(root: string, now = Date.now()): Promi
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return
     throw error
   }
-  for (const entry of entries) {
-    const match = /^(\d+)-[0-9a-f-]{36}$/i.exec(entry.name)
-    if (!entry.isDirectory() || !match || Number(match[1]) > now - 24 * 60 * 60 * 1000) continue
-    await rm(join(directory, entry.name), { recursive: true, force: true })
-  }
+  await withStorageLock(async () => {
+    const protectedPaths = linkedStorageReferences(db)
+    for (const entry of entries) {
+      const match = /^(\d+)-[0-9a-f-]{36}$/i.exec(entry.name)
+      if (!entry.isDirectory() || !match || Number(match[1]) > now - 24 * 60 * 60 * 1000) continue
+      const path = join(directory, entry.name)
+      const key = storageKey(path)
+      if ([...protectedPaths].some((protectedPath) => protectedPath === key || protectedPath.startsWith(`${key}${sep}`))) continue
+      await rm(path, { recursive: true, force: true })
+    }
+  })
 }

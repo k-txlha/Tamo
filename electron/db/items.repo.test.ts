@@ -11,7 +11,9 @@ function setup() {
   const dir = mkdtempSync(join(tmpdir(), 'whelf-db-'))
   const databasePath = join(dir, 'whelf.db')
   const migration = readFileSync(join(process.cwd(), 'electron/db/migrations/001_init.sql'), 'utf8')
-  const db = openDb(databasePath, [migration])
+  const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+  const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+  const db = openDb(databasePath, [migration, removeCode, originalPaths])
   return {
     dir,
     db,
@@ -24,6 +26,23 @@ function setup() {
 }
 
 describe('ItemsRepository', () => {
+  it('fills a missing origin on deduplication without replacing a known origin', () => {
+    const context = setup()
+    try {
+      const asset = {
+        position: 0, storage: 'managed' as const, path: join(context.dir, 'copy'), original_name: 'file.txt',
+        mime: null, size_bytes: 1, sha256: 'same', width: null, height: null, thumb_path: null, caption: null
+      }
+      const item = context.repository.insertOrBump({ type: 'file', contentHash: 'same', assets: [asset] })
+      const first = join(context.dir, 'first.txt')
+      const second = join(context.dir, 'second.txt')
+      context.repository.insertOrBump({ type: 'file', contentHash: 'same', assets: [{ ...asset, original_path: first }] })
+      context.repository.insertOrBump({ type: 'file', contentHash: 'same', assets: [{ ...asset, original_path: second }] })
+      expect(context.repository.get(item.id)?.assets?.[0]?.original_path).toBe(first)
+    } finally {
+      context.cleanup()
+    }
+  })
   it('saves edited text with a new classification and immediately indexes it without old HTML', () => {
     const context = setup()
     try {
@@ -135,6 +154,72 @@ describe('ItemsRepository', () => {
     }
   })
 
+  it('moves file members into separate pinned cards and preserves their comments', () => {
+    const context = setup()
+    try {
+      const assets = ['one.txt', 'two.txt', 'three.txt'].map((name, position) => ({
+        position, storage: 'linked' as const, path: join(context.dir, name), original_name: name,
+        mime: null, size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }))
+      const group = context.repository.insertOrBump({ type: 'file', title: '3 files', contentHash: 'group', assets })
+      context.repository.pin(group.id, true)
+      const ids = group.assets!.map((asset) => asset.id)
+      context.repository.setAssetCaption(group.id, ids[1]!, 'member note')
+      const [moved] = context.repository.splitFiles(group.id, [ids[1]!])
+      expect(context.repository.get(moved!)?.comment).toBe('member note')
+      expect(context.repository.get(moved!)?.is_pinned).toBe(1)
+      expect(context.repository.get(group.id)?.assets?.map((asset) => asset.id)).toEqual([ids[0], ids[2]])
+      const remainder = context.repository.get(group.id)!
+      const all = context.repository.splitFiles(group.id, remainder.assets!.map((asset) => asset.id))
+      expect(all).toHaveLength(2)
+      expect(context.repository.get(group.id)).toBeNull()
+      expect(all.map((id) => context.repository.get(id)?.is_pinned)).toEqual([1, 1])
+      expect(new Set([moved!, ...all].map((id) => context.repository.get(id)?.pin_order)).size).toBe(3)
+    } finally {
+      context.cleanup()
+    }
+  })
+
+  it('rolls back a file split when a destination already exists', () => {
+    const context = setup()
+    try {
+      const assets = ['one.txt', 'two.txt', 'three.txt'].map((name, position) => ({
+        position, storage: 'linked' as const, path: join(context.dir, name), original_name: name,
+        mime: null, size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }))
+      const hash = `file:${createHash('sha256').update(assets[1]!.path).digest('hex')}`
+      context.repository.insertOrBump({ type: 'file', contentHash: hash, assets: [assets[1]!] })
+      const group = context.repository.insertOrBump({ type: 'file', contentHash: 'group', assets })
+      expect(() => context.repository.splitFiles(group.id, [group.assets![1]!.id])).toThrow('matching file already exists')
+      expect(context.repository.get(group.id)).toEqual(group)
+    } finally {
+      context.cleanup()
+    }
+  })
+
+  it('preserves a named group and rejects an overlong comment without changing its members', () => {
+    const context = setup()
+    try {
+      const assets = ['one.txt', 'two.txt'].map((name, position) => ({
+        position, storage: 'linked' as const, path: join(context.dir, name), original_name: name,
+        mime: null, size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null,
+        caption: position === 0 ? 'a'.repeat(150) : null
+      }))
+      const group = context.repository.insertOrBump({
+        type: 'file', title: 'My group', comment: 'b'.repeat(100), contentHash: 'group', assets
+      })
+      const ids = group.assets!.map((asset) => asset.id)
+      expect(() => context.repository.splitFiles(group.id, ids)).toThrow('Combined comments exceed 200')
+      expect(context.repository.get(group.id)).toEqual(group)
+      context.repository.setAssetCaption(group.id, ids[0]!, 'note')
+      const result = context.repository.splitFiles(group.id, ids)
+      expect(context.repository.get(result[0]!)?.title).toBe('My group')
+      expect(context.repository.get(result[0]!)?.comment).toBe(`note\n${'b'.repeat(100)}`)
+    } finally {
+      context.cleanup()
+    }
+  })
+
   it('inserts once and bumps duplicates', () => {
     const context = setup()
     try {
@@ -216,7 +301,11 @@ describe('ItemsRepository', () => {
       context.db.close()
 
       const migration = readFileSync(join(process.cwd(), 'electron/db/migrations/001_init.sql'), 'utf8')
-      const reopened = openDb(context.db.name, [migration])
+
+      const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+
+      const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+      const reopened = openDb(context.db.name, [migration, removeCode, originalPaths])
       try {
         expect(new ItemsRepository(reopened).search('answer', null)).toHaveLength(1)
       } finally {
@@ -383,15 +472,18 @@ describe('ItemsRepository', () => {
         size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption
       })
       const hash = (path: string) => `image:${createHash('sha256').update(path).digest('hex')}`
-      const a = context.repository.insertOrBump({ type: 'image', contentHash: hash('a.png'), assets: [asset('a.png', 'A')] })
+      const a = context.repository.insertOrBump({ type: 'image', contentHash: hash('a.png'), isSensitive: true, assets: [asset('a.png', 'A')] })
       const b = context.repository.insertOrBump({ type: 'image', contentHash: hash('b.png'), assets: [asset('b.png', 'B')] })
       context.repository.pin(a.id, true)
       const stack = context.repository.mergeImages(a.id, [b.id])
       const moved = context.repository.splitImages(stack.id, [stack.assets![1]!.id])
       expect(context.repository.get(stack.id)?.content_hash).toBe(hash('a.png'))
       expect(context.repository.get(moved[0]!)?.assets?.[0]?.caption).toBe('B')
+      expect(context.repository.get(moved[0]!)?.comment).toBe('B')
       expect(context.repository.get(moved[0]!)?.is_pinned).toBe(1)
+      expect(context.repository.get(moved[0]!)?.is_sensitive).toBe(1)
       expect(context.repository.get(stack.id)?.assets?.[0]?.caption).toBe('A')
+      expect(context.repository.get(stack.id)?.comment).toBe('A')
     } finally {
       context.cleanup()
     }
@@ -493,7 +585,11 @@ describe('database compatibility', () => {
       original.close()
 
       const migration = readFileSync(join(process.cwd(), 'electron/db/migrations/001_init.sql'), 'utf8')
-      expect(() => openDb(path, [migration])).toThrow(
+
+      const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+
+      const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+      expect(() => openDb(path, [migration, removeCode, originalPaths])).toThrow(
         version === 0 ? 'Unversioned database' : version === 1 ? 'Incompatible database schema' : 'Incompatible database version'
       )
 

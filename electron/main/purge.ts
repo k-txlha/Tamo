@@ -8,13 +8,14 @@ interface AssetPaths {
   storage: 'managed' | 'linked'
   path: string
   thumb_path: string | null
+  original_path: string | null
 }
 
 export async function purgeDeleted(db: Database.Database, root: string, now = Date.now()): Promise<void> {
   await withStorageLock(async () => {
     const candidates = (() => {
       const assets = db.prepare(`
-        SELECT a.storage, a.path, a.thumb_path FROM item_assets a
+        SELECT a.storage, a.path, a.thumb_path, a.original_path FROM item_assets a
         JOIN items i ON i.id = a.item_id WHERE i.deleted_at IS NOT NULL AND i.deleted_at <= ?
       `).all(now - 60_000) as AssetPaths[]
       for (const asset of assets) {
@@ -27,11 +28,15 @@ export async function purgeDeleted(db: Database.Database, root: string, now = Da
         }
       }
       const remaining = db.prepare(`
-        SELECT a.storage, a.path, a.thumb_path FROM item_assets a JOIN items i ON i.id = a.item_id
+        SELECT a.storage, a.path, a.thumb_path, a.original_path FROM item_assets a JOIN items i ON i.id = a.item_id
         WHERE i.deleted_at IS NULL OR i.deleted_at > ?
       `).all(now - 60_000) as AssetPaths[]
       const references = new Set(remaining.flatMap((asset) =>
         [storageKey(asset.path), ...(asset.thumb_path ? [storageKey(asset.thumb_path)] : [])]))
+      for (const asset of [...assets, ...remaining]) {
+        if (asset.original_path) references.add(storageKey(asset.original_path))
+        if (asset.storage === 'linked') references.add(storageKey(asset.path))
+      }
       const paths = assets.flatMap((asset) =>
         [...(asset.storage === 'managed' ? [asset.path] : []), ...(asset.thumb_path ? [asset.thumb_path] : [])])
       return [...new Map(paths.filter((path) => !references.has(storageKey(path)) && !isStoragePathReserved(path))

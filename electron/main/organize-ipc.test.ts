@@ -30,10 +30,77 @@ vi.mock('../native/fileDrop', () => ({ writeDropFilesNative: mocks.files }))
 vi.mock('../clipboard/write', () => ({ writeText: mocks.text }))
 
 describe('organization IPC', () => {
+  it('returns the stack comment for its header without exposing asset paths', () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-stack-header-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    try {
+      const window = new BrowserWindow()
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
+        new ClipboardCapture(db, window), root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const stack = repo.insertOrBump({ type: 'image', title: 'Old name', comment: 'My photos', contentHash: 'stack', assets:
+        ['a.png', 'b.png'].map((name, position) => ({
+          position, storage: 'linked', path: join(root, name), original_name: name, mime: null,
+          size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+        })) })
+      const getStack = mocks.handlers.get('stack:get')!
+      expect(getStack(event, stack.id)).toMatchObject({
+        title: 'Old name', comment: 'My photos',
+        assets: [{ name: 'a.png' }, { name: 'b.png' }]
+      })
+      const result = getStack(event, stack.id) as { assets: Array<Record<string, unknown>> }
+      expect(result.assets[0]).not.toHaveProperty('path')
+      repo.update(stack.id, { comment: null })
+      expect(getStack(event, stack.id)).toMatchObject({ comment: null })
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('validates file-group comments and moving members out', () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-group-member-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    try {
+      const window = new BrowserWindow()
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
+        new ClipboardCapture(db, window), root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const group = repo.insertOrBump({ type: 'file', title: '3 files', contentHash: 'group', assets:
+        ['a.txt', 'b.txt', 'c.txt'].map((name, position) => ({
+          position, storage: 'linked', path: join(root, name), original_name: name, mime: null,
+          size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+        })) })
+      const member = group.assets![0]!.id
+      const caption = mocks.handlers.get('stack:caption')!
+      expect(() => caption(event, { itemId: group.id, assetId: 999, caption: 'note' })).toThrow('File not found in group')
+      caption(event, { itemId: group.id, assetId: member, caption: 'file note' })
+      const split = mocks.handlers.get('group:split')!
+      expect(() => split({ sender: {}, senderFrame: {} }, { itemId: group.id, assetIds: [member] })).toThrow('Invalid IPC sender')
+      expect(() => split(event, { itemId: group.id, assetIds: [member, member] })).toThrow('Invalid item selection')
+      const moved = split(event, { itemId: group.id, assetIds: [member] }) as number[]
+      expect(repo.get(moved[0]!)?.comment).toBe('file note')
+      expect(repo.get(group.id)?.assets).toHaveLength(2)
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('validates and merges internal image/file drags without changing linked originals', () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-merge-ipc-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
@@ -70,7 +137,9 @@ describe('organization IPC', () => {
   it('copies text selections as text and mixed selections as named files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-organize-ipc-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mocks.text.mockClear()
       mocks.files.mockClear()
@@ -108,7 +177,9 @@ describe('organization IPC', () => {
   it('requires confirmation before removing images from a pinned stack', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-stack-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
@@ -139,7 +210,9 @@ describe('organization IPC', () => {
   it('confirms pinned file removal and undoes it without changing linked originals', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-group-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const window = new BrowserWindow()
       registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),

@@ -123,6 +123,7 @@ export function registerDragIpc(
     }
     const temporary = join(root, 'drag-temp', `${Date.now()}-${randomUUID()}`)
     const paths: string[] = []
+    const unavailableOrigins = new Set<string>()
     try {
       for (const [index, file] of files.entries()) {
         if (file.path) paths.push(file.path)
@@ -133,6 +134,7 @@ export function registerDragIpc(
           const path = join(directory, file.name)
           await writeFile(path, file.bytes, { flag: 'wx' })
           paths.push(path)
+          unavailableOrigins.add(path)
         }
       }
       let mergedId: number | null = null
@@ -145,7 +147,7 @@ export function registerDragIpc(
           const first = importedIds[0]!
           mergedId = repository.mergeImages(first, importedIds.slice(1)).id
         }
-      }, copyLimit)
+      }, copyLimit, new Set(), false, unavailableOrigins)
       schedulePolicy()
       if (mergedId !== null) notify(mergedId)
       if (mergedId !== null) schedulePurge()
@@ -198,7 +200,18 @@ export function registerDragIpc(
       if (drag.text !== null) return { needsAction: false as const, token, text: drag.text, url: drag.url }
       let icon: NativeImage
       try {
-        icon = await app.getFileIcon(drag.paths[0]!, { size: 'large' })
+        const first = repository.get(selection[0]!)
+        if (first?.type === 'image') {
+          try {
+            icon = await nativeImage.createThumbnailFromPath(drag.paths[0]!, { width: 128, height: 128 })
+            if (icon.isEmpty()) throw new Error('Empty image thumbnail')
+          } catch {
+            console.warn('Could not load a drag thumbnail; using a shell icon')
+            icon = await app.getFileIcon(drag.paths[0]!, { size: 'large' })
+          }
+        } else {
+          icon = await app.getFileIcon(drag.paths[0]!, { size: 'large' })
+        }
         if (icon.isEmpty()) throw new Error('Empty shell icon')
       } catch {
         console.warn('Could not load a file icon for native dragging; using a generic icon')

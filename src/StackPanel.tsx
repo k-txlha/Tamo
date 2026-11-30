@@ -1,22 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { Clipboard, Expand, ExternalLink, FileOutput, FolderOpen, Image, MessageSquare, Trash2, X } from 'lucide-react'
 import type { StackAsset, StackDetails } from '../shared/types'
+import { fileIcon, fileTypeLabel } from './file-icon'
 
-function Caption({ asset, onSave, onFocusInput }: {
-  asset: StackAsset; onSave: (value: string) => void; onFocusInput: () => void
-}) {
-  const [value, setValue] = useState(asset.caption ?? '')
-  useEffect(() => setValue(asset.caption ?? ''), [asset.caption])
-  return <form className="stack-caption" onSubmit={(event) => { event.preventDefault(); onSave(value) }}>
-    <input aria-label={`Caption for ${asset.name}`} value={value} onMouseDown={onFocusInput}
-      onChange={(event) => setValue(event.target.value)} placeholder="Caption" />
-    <button type="submit" disabled={value === (asset.caption ?? '')}>Save</button>
-  </form>
-}
-
-export function StackPanel({ itemId, kind = 'image', version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag }: {
+export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag, onPreview }: {
   itemId: number
   kind?: 'image' | 'file'
+  side: boolean
   version: number
   onClose: () => void
   onError: (reason: unknown) => void
@@ -24,23 +15,25 @@ export function StackPanel({ itemId, kind = 'image', version, onClose, onError, 
   onChanged: () => void
   onFocusInput: () => void
   onNativeDrag: (token: string) => void
+  onPreview: (assetId: number) => void
 }) {
   const [stack, setStack] = useState<StackDetails | null>(null)
-  const [title, setTitle] = useState('')
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
+  const [menu, setMenu] = useState<{ asset: StackAsset; x: number; y: number } | null>(null)
+  const [comment, setComment] = useState<{ asset: StackAsset; value: string } | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
+  const panel = useRef<HTMLElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
   const cached = useRef<{ key: string; token: string } | null>(null)
   const pending = useRef<{ key: string; explicit: boolean } | null>(null)
   const generation = useRef(0)
-  const titleDirty = useRef(false)
 
   const reload = useCallback(async () => {
     const data = await (kind === 'image' ? window.whelf.getStack(itemId) : window.whelf.getFileGroup(itemId))
-    if (!data || (kind === 'file' && data.assets.length < 2)) { onClose(); return }
+    if (!data || data.assets.length < 2) { onClose(); return }
     setStack(data)
-    if (!titleDirty.current) setTitle(data.title ?? '')
     setSelected((previous) => new Set([...previous].filter((id) => data.assets.some((asset) => asset.id === id))))
   }, [itemId, kind, onClose])
   useEffect(() => {
@@ -54,19 +47,34 @@ export function StackPanel({ itemId, kind = 'image', version, onClose, onError, 
     cached.current = null
     setMessage('')
   }, [selected, version])
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current || !panel.current) return
+    const element = menuRef.current
+    element.style.left = `${Math.max(4, Math.min(menu.x, panel.current.clientWidth - element.offsetWidth - 4))}px`
+    element.style.top = `${Math.max(4, Math.min(menu.y, panel.current.clientHeight - element.offsetHeight - 4))}px`
+  }, [menu])
+  useEffect(() => {
+    if (!menu) return
+    const dismiss = (event: PointerEvent): void => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(null)
+    }
+    document.addEventListener('pointerdown', dismiss)
+    return () => document.removeEventListener('pointerdown', dismiss)
+  }, [menu])
 
+  const columns = side ? 2 : 4
   const virtual = useVirtualizer({
-    count: Math.ceil((stack?.assets.length ?? 0) / 4),
+    count: Math.ceil((stack?.assets.length ?? 0) / columns),
     getScrollElement: () => scroll.current,
-    estimateSize: () => 132,
+    estimateSize: () => 150,
     overscan: 2
   })
   const action = useCallback((work: () => Promise<unknown>) => {
     setBusy(true)
     void work().then(() => { onChanged(); return reload() }).catch(onError).finally(() => setBusy(false))
   }, [onError, onChanged, reload])
-  const prepare = useCallback((explicit = false) => {
-    const assetIds = [...selected].sort((a, b) => a - b)
+  const prepare = useCallback((values: number[], explicit = false) => {
+    const assetIds = [...values].sort((a, b) => a - b)
     if (!assetIds.length) return
     const key = assetIds.join(',')
     if (cached.current?.key === key) return
@@ -91,99 +99,112 @@ export function StackPanel({ itemId, kind = 'image', version, onClose, onError, 
     void run().catch((error: unknown) => { setMessage(''); onError(error) }).finally(() => {
       if (pending.current === request) pending.current = null
     })
-  }, [itemId, onError, selected])
-
-  const reorder = (assetId: number, direction: -1 | 1): void => {
-    if (!stack) return
-    const ids = stack.assets.map((asset) => asset.id)
-    const index = ids.indexOf(assetId)
-    const next = index + direction
-    if (index < 0 || next < 0 || next >= ids.length) return
-    ;[ids[index], ids[next]] = [ids[next]!, ids[index]!]
-    action(() => window.whelf.reorderStack(itemId, ids))
+  }, [itemId, onError])
+  const moveOut = (assetIds: number[]): void => action(async () => {
+    if (kind === 'image') await window.whelf.splitStack(itemId, assetIds)
+    else await window.whelf.splitFileGroup(itemId, assetIds)
+    setSelected(new Set())
+  })
+  const remove = (assetIds: number[]): void => {
+    setBusy(true)
+    const removal = kind === 'image'
+      ? window.whelf.removeStackImages(itemId, assetIds)
+      : window.whelf.removeGroupFiles(itemId, assetIds)
+    void removal.then((token) => {
+      if (!token) return
+      onRemoved(token, assetIds.length)
+      setSelected(new Set())
+      return reload()
+    }).catch(onError).finally(() => setBusy(false))
   }
-  const selectedIds = [...selected]
-  return <section className="stack-panel" aria-label={kind === 'image' ? 'Image stack' : 'File group'}>
+  const dragIds = (assetId: number): number[] => selected.has(assetId) ? [...selected] : [assetId]
+  const heading = kind === 'image' ? stack?.comment?.trim() || 'Image stack' : 'File group'
+  return <section ref={panel} className="stack-panel" aria-label={kind === 'image' ? 'Image stack' : 'File group'}
+    onKeyDown={(event) => {
+      if (event.key !== 'Escape') return
+      if (comment) { event.stopPropagation(); setComment(null) }
+      else if (menu) { event.stopPropagation(); setMenu(null) }
+    }}>
     <header className="stack-header">
-      <strong>{kind === 'image' ? 'Image stack' : 'File group'}</strong>
-      {kind === 'image' && <form onSubmit={(event) => {
-        event.preventDefault()
-        action(async () => {
-          const item = await window.whelf.updateItem(itemId, { title })
-          if (!item) throw new Error('Image stack no longer exists')
-          titleDirty.current = false
-        })
-      }}>
-        <input aria-label="Stack name" value={title} onMouseDown={onFocusInput}
-          onChange={(event) => { titleDirty.current = true; setTitle(event.target.value) }} placeholder="Stack name" />
-        <button type="submit" disabled={busy || title === (stack?.title ?? '')}>Save name</button>
-      </form>}
-      <button onClick={onClose}>Close</button>
+      <strong title={heading}>{heading}</strong>
+      {selected.size > 0 && <>
+        <span className="stack-selection-count" aria-live="polite">{selected.size} selected</span>
+        <button className="stack-action" disabled={busy} onClick={() => moveOut([...selected])}
+          aria-label="Move out selected" title="Move out selected"><FileOutput size={16} /></button>
+        <button className="stack-action" disabled={busy} onClick={() => remove([...selected])}
+          aria-label="Delete selected" title="Delete selected"><Trash2 size={16} /></button>
+      </>}
+      <button className="stack-close" onClick={onClose} aria-label="Close stack" title="Close"><X size={16} /></button>
     </header>
-    <div className="stack-actions">
-      <span>{selected.size} selected</span>
-      <button disabled={!stack?.assets.length} onClick={() => setSelected(new Set(stack?.assets.map((asset) => asset.id)))}>Select all</button>
-      {kind === 'image' && <button disabled={!selected.size || busy} onClick={() => action(async () => {
-        await window.whelf.splitStack(itemId, selectedIds)
-        setSelected(new Set())
-      })}>Move out</button>}
-      {kind === 'image' && <button disabled={!stack || stack.assets.length < 2 || busy} onClick={() => action(async () => {
-        await window.whelf.splitStack(itemId, stack!.assets.map((asset) => asset.id))
-        onClose()
-      })}>Ungroup</button>}
-      <button disabled={!selected.size || busy} onClick={() => {
-        setBusy(true)
-        const removal = kind === 'image'
-          ? window.whelf.removeStackImages(itemId, selectedIds)
-          : window.whelf.removeGroupFiles(itemId, selectedIds)
-        void removal.then((token) => {
-          if (!token) return
-          onRemoved(token, selectedIds.length)
-          setSelected(new Set())
-          return reload()
-        }).catch(onError).finally(() => setBusy(false))
-      }}>Remove</button>
-      <button disabled={!selected.size || busy} draggable={selected.size > 0 && !busy}
-        onMouseEnter={() => prepare()} onMouseDown={() => prepare()}
-        onDragStart={(event) => {
-          event.preventDefault()
-          const key = [...selected].sort((a, b) => a - b).join(',')
-          const ready = cached.current
-          if (!ready || ready.key !== key) {
-            setMessage('Preparing drag. Please wait.')
-            prepare(true)
-            return
-          }
-          cached.current = null
-          setMessage('')
-          onNativeDrag(ready.token)
-        }}>Drag selected</button>
-      {message && <span role="status">{message}</span>}
-    </div>
+    {message && <span className="stack-status" role="status">{message}</span>}
     <div className="stack-scroll" ref={scroll}>
       <div className="stack-grid-inner" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((row) => <div key={row.key} className="stack-row"
           style={{ height: row.size, transform: `translateY(${row.start}px)` }}>
-          {stack?.assets.slice(row.index * 4, row.index * 4 + 4).map((asset) => <article className="stack-image" key={asset.id}>
-            <label>
-              <input type="checkbox" checked={selected.has(asset.id)} onChange={() => setSelected((previous) => {
+          {stack?.assets.slice(row.index * columns, row.index * columns + columns).map((asset) => {
+            const Icon = kind === 'image' ? Image : fileIcon(asset.name, 1)
+            return <article className={`stack-card ${selected.has(asset.id) ? 'checked' : ''}`} key={asset.id}
+              draggable={!busy} onMouseEnter={() => prepare(dragIds(asset.id))}
+              onMouseDown={() => prepare(dragIds(asset.id))}
+              onDragStart={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                const ids = dragIds(asset.id).sort((a, b) => a - b)
+                const key = ids.join(',')
+                const ready = cached.current
+                if (!ready || ready.key !== key) {
+                  setMessage('Preparing drag. Please wait.')
+                  prepare(ids, true)
+                  return
+                }
+                cached.current = null
+                setMessage('')
+                onNativeDrag(ready.token)
+              }}
+              onContextMenu={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                const bounds = panel.current?.getBoundingClientRect()
+                if (bounds) setMenu({ asset, x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+              }}>
+              <input className="stack-select" type="checkbox" aria-label={`Select ${asset.name}`}
+                checked={selected.has(asset.id)} disabled={busy} onChange={() => setSelected((previous) => {
                 const next = new Set(previous)
                 if (next.has(asset.id)) next.delete(asset.id); else next.add(asset.id)
                 return next
               })} />
-              {asset.hasThumbnail && <img src={`whelf://thumbnail/${asset.id}`} alt="" draggable={false} />}
-              <span title={asset.name}>{asset.name}</span>
-            </label>
-            {kind === 'image' && <Caption asset={asset} onFocusInput={onFocusInput}
-              onSave={(value) => action(() => window.whelf.setStackCaption(itemId, asset.id, value || null))} />
-            }
-            {kind === 'image' && <div className="stack-order">
-              <button disabled={busy || stack.assets[0]?.id === asset.id} onClick={() => reorder(asset.id, -1)} aria-label={`Move ${asset.name} earlier`}>←</button>
-              <button disabled={busy || stack.assets.at(-1)?.id === asset.id} onClick={() => reorder(asset.id, 1)} aria-label={`Move ${asset.name} later`}>→</button>
-            </div>}
-          </article>)}
+              <div className="stack-card-content">{asset.hasThumbnail
+                ? <img src={`whelf://thumbnail/${asset.id}`} alt="" draggable={false} />
+                : <Icon size={40} aria-hidden="true" />}</div>
+              <div className="stack-card-meta"><span>{kind === 'image' || asset.hasThumbnail ? 'Image' : fileTypeLabel(asset.name, 1)}</span>
+                {asset.caption && <span title={asset.caption}>{asset.caption}</span>}</div>
+              <strong title={asset.name}>{asset.name}</strong>
+            </article>
+          })}
         </div>)}
       </div>
     </div>
+    {menu && <div ref={menuRef} className="context-menu stack-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAsset(itemId, menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy</button>
+      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.openPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><ExternalLink size={15} />Open</button>
+      <button role="menuitem" disabled={busy} onClick={() => { setComment({ asset: menu.asset, value: menu.asset.caption ?? '' }); setMenu(null) }}><MessageSquare size={15} />{menu.asset.caption ? 'Edit comment' : 'Add comment'}</button>
+      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.showPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
+      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAssetPath(menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
+      {kind === 'image' && <button role="menuitem" disabled={busy} onClick={() => { onPreview(menu.asset.id); setMenu(null) }}><Expand size={15} />Preview</button>}
+      <button role="menuitem" disabled={busy} onClick={() => { moveOut([menu.asset.id]); setMenu(null) }}><FileOutput size={15} />Move out</button>
+      <button role="menuitem" className="destructive" disabled={busy} onClick={() => { remove([menu.asset.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
+    </div>}
+    {comment && <form className="comment-popover stack-comment" onSubmit={(event) => {
+      event.preventDefault()
+      if (comment.value.length > 200) return
+      const current = comment
+      action(async () => { await window.whelf.setStackCaption(itemId, current.asset.id, current.value || null); setComment(null) })
+    }}>
+      <label>Note <input autoFocus aria-label={`Comment for ${comment.asset.name}`} maxLength={200} value={comment.value}
+        onMouseDown={onFocusInput} onChange={(event) => setComment({ ...comment, value: event.target.value })} /></label>
+      <div className="comment-help"><span>Search finds it by these words.</span><span>{comment.value.length}/200</span></div>
+      <div className="comment-actions"><button type="button" onClick={() => setComment(null)}>Cancel</button>
+        <button type="submit" disabled={busy || comment.value.length > 200}>Save</button></div>
+    </form>}
   </section>
 }

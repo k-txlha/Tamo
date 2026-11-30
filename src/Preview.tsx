@@ -1,33 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useVirtualizer } from '@tanstack/react-virtual'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { classify, isUrl } from '../shared/classify'
-import type { Item, ItemAsset } from '../shared/types'
+import type { Item } from '../shared/types'
 import type { Preferences } from '../shared/settings'
-import { cleanUrl, rgbToHsl, titleCase } from './preview-utils'
+import { cleanUrl, colorValues, previewHeading, titleCase } from './preview-utils'
 import { retentionLabel } from './retention-label'
 
-function colorValues(value: string): { hex: string; rgb: string; hsl: string } | null {
-  if (!CSS.supports('color', value)) return null
-  const canvas = document.createElement('canvas')
-  canvas.width = canvas.height = 1
-  const context = canvas.getContext('2d', { willReadFrequently: true })
-  if (!context) throw new Error('Color conversion is unavailable')
-  context.fillStyle = value
-  context.fillRect(0, 0, 1, 1)
-  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
-  if (r === undefined || g === undefined || b === undefined || a === undefined) throw new Error('Could not read color')
-  const alpha = Math.round(a / 255 * 1000) / 1000
-  const hex = `#${[r, g, b, ...(a === 255 ? [] : [a])].map((part) => part.toString(16).padStart(2, '0')).join('')}`.toUpperCase()
-  const [h, s, l] = rgbToHsl(r, g, b)
-  return {
-    hex,
-    rgb: a === 255 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${alpha})`,
-    hsl: a === 255 ? `hsl(${h}, ${s}%, ${l}%)` : `hsla(${h}, ${s}%, ${l}%, ${alpha})`
-  }
-}
-
-export function Preview({ itemId, preferences, onClose, onError, onEditingChange, onSaved }: {
+export function Preview({ itemId, initialAssetId, initialEditing = false, preferences, onClose, onError, onEditingChange, onSaved }: {
   itemId: number
+  initialAssetId?: number
+  initialEditing?: boolean
   preferences: Preferences | null
   onClose: () => void
   onError: (reason: unknown) => void
@@ -41,32 +23,37 @@ export function Preview({ itemId, preferences, onClose, onError, onEditingChange
   const [confirm, setConfirm] = useState<'discard' | 'url' | null>(null)
   const [pendingNew, setPendingNew] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [zoom, setZoom] = useState(1)
   const [index, setIndex] = useState(0)
-  const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [icon, setIcon] = useState<string | null>(null)
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null)
   const draftRef = useRef(draft)
   draftRef.current = draft
 
   useEffect(() => {
     let active = true
     setItem(null)
-    window.whelf.getItem(itemId).then((value) => {
+    window.whelf.getItem(itemId).then(async (value) => {
       if (!active) return
       if (!value) throw new Error('Item no longer exists')
+      const initialIndex = initialAssetId === undefined ? 0 : (value.assets ?? []).findIndex((asset) => asset.id === initialAssetId)
+      if (initialIndex < 0) throw new Error('File no longer exists in the group')
+      if (initialEditing) {
+        if (value.type !== 'text' || value.content === null) throw new Error('Text no longer exists')
+        await window.whelf.setEditorActive(true)
+        if (!active) { await window.whelf.setEditorActive(false); return }
+        setEditing(true)
+        onEditingChange(true)
+      }
       setItem(value)
       setDraft(value.content ?? '')
-      setIndex(0)
-      setSelected(new Set())
+      setIndex(initialIndex)
+      if (initialEditing) await window.whelf.focusDock()
     }).catch(onError)
     return () => { active = false }
-  }, [itemId, onError])
+  }, [itemId, initialAssetId, initialEditing, onError, onEditingChange])
   const asset = item?.assets?.[index]
   useEffect(() => {
     let active = true
     setIcon(null)
-    setDimensions(null)
     if (item?.type === 'file' && asset) {
       window.whelf.getFileIcon(asset.id).then((value) => { if (active) setIcon(value) }).catch(onError)
     }
@@ -141,16 +128,17 @@ export function Preview({ itemId, preferences, onClose, onError, onEditingChange
   }
   const next = (direction: number): void => setIndex((previous) =>
     Math.max(0, Math.min((item?.assets?.length ?? 1) - 1, previous + direction)))
+  const heading = previewHeading(item, asset, editing, (item?.assets?.length ?? 0) > 1)
 
   return <section className={`preview ${editing ? 'editing' : ''}`} aria-label={editing ? 'Editor' : 'Preview'}
     onMouseEnter={() => window.whelf.setDockInteractive(true).catch(onError)}
     onMouseLeave={() => window.whelf.setDockInteractive(false).catch(onError)}>
     <header className="preview-header">
-      <strong>{editing ? 'Edit' : 'Preview'} {item?.type ?? ''}</strong>
+      <strong title={heading}>{heading}</strong>
       {!editing && expires && <small>{expires}</small>}
       {!editing && item && item.type !== 'image' && item.type !== 'file' && item.content !== null &&
         <button onClick={beginEdit}>Edit</button>}
-      <button onClick={close}>Close</button>
+      <button className="preview-close" onClick={close} aria-label="Close preview" title="Close"><X size={16} /></button>
     </header>
     {editing && item ? <>
       <div className="editor-tools">
@@ -186,24 +174,18 @@ export function Preview({ itemId, preferences, onClose, onError, onEditingChange
           <button key={format} onClick={() => copy(colors[format])}>{format.toUpperCase()}: {colors[format]}</button>)}</div>
           : <p>Color cannot be converted by this browser.</p>}
       </>}
-      {item.type === 'image' && asset && <>
-        {item.assets && item.assets.length > 1 && <PreviewStack assets={item.assets} selected={selected}
-          onSelect={(id) => setSelected((previous) => {
-            const next = new Set(previous)
-            if (next.has(id)) next.delete(id); else next.add(id)
-            return next
-          })} onView={setIndex} />}
-        <div className="image-preview"><img src={`whelf://asset/${asset.id}`} alt={asset.original_name}
-          style={{ transform: `scale(${zoom})` }} onLoad={(event) => setDimensions({
-            width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight
-          })} onError={() => onError(new Error('Could not load image preview'))} /></div>
-        <div className="preview-actions">
-          <button onClick={() => setZoom(1)}>Fit</button>
-          <button onClick={() => setZoom((value) => Math.max(.25, value - .25))}>−</button>
-          <button onClick={() => setZoom((value) => Math.min(4, value + .25))}>+</button>
-          <span>{dimensions ? `${dimensions.width} × ${dimensions.height}` : ''} · {asset.size_bytes} bytes</span>
+      {item.type === 'image' && asset && <div className="image-preview-frame">
+        <div className="image-preview" key={asset.id}>
+          <img src={`whelf://asset/${asset.id}`} alt={asset.original_name}
+            onError={() => onError(new Error('Could not load image preview'))} />
         </div>
-      </>}
+        {item.assets && item.assets.length > 1 && <>
+          <button className="image-nav previous" disabled={index === 0} onClick={() => next(-1)}
+            aria-label="Previous image" title="Previous image"><ChevronLeft size={20} /></button>
+          <button className="image-nav next" disabled={index === item.assets.length - 1} onClick={() => next(1)}
+            aria-label="Next image" title="Next image"><ChevronRight size={20} /></button>
+        </>}
+      </div>}
       {item.type === 'file' && asset && <>
         {icon && <img className="file-preview-icon" src={icon} alt="" />}
         <strong>{asset.original_name}</strong><span>{asset.size_bytes} bytes</span>
@@ -213,7 +195,7 @@ export function Preview({ itemId, preferences, onClose, onError, onEditingChange
           <button onClick={() => window.whelf.showPreviewFile(asset.id).catch(onError)}>Show in folder</button>
         </div>
       </>}
-      {item.assets && item.assets.length > 1 && <div className="preview-actions">
+      {item.type === 'file' && item.assets && item.assets.length > 1 && <div className="preview-actions">
         <button disabled={index === 0} onClick={() => next(-1)}>Previous</button>
         <span>{index + 1} / {item.assets.length}</span>
         <button disabled={index === item.assets.length - 1} onClick={() => next(1)}>Next</button>
@@ -231,30 +213,6 @@ export function Preview({ itemId, preferences, onClose, onError, onEditingChange
       </>}
     </div>}
   </section>
-}
-
-function PreviewStack({ assets, selected, onSelect, onView }: {
-  assets: ItemAsset[]; selected: Set<number>; onSelect: (id: number) => void; onView: (index: number) => void
-}) {
-  const scroll = useRef<HTMLDivElement>(null)
-  const virtual = useVirtualizer({
-    count: Math.ceil(assets.length / 4), getScrollElement: () => scroll.current,
-    estimateSize: () => 50, overscan: 2
-  })
-  return <div className="preview-stack" ref={scroll}>
-    <div className="preview-stack-inner" style={{ height: virtual.getTotalSize() }}>
-      {virtual.getVirtualItems().map((row) => <div className="preview-stack-row" key={row.key}
-        style={{ height: row.size, transform: `translateY(${row.start}px)` }}>
-        {assets.slice(row.index * 4, row.index * 4 + 4).map((asset, offset) => <label key={asset.id}>
-          <input type="checkbox" checked={selected.has(asset.id)} onChange={() => onSelect(asset.id)} />
-          <button onClick={() => onView(row.index * 4 + offset)} aria-label={`View ${asset.original_name}`}>
-            {asset.thumb_path && <img src={`whelf://thumbnail/${asset.id}`} alt="" />}
-            <span>{asset.original_name}</span>
-          </button>
-        </label>)}
-      </div>)}
-    </div>
-  </div>
 }
 
 function UrlPreview({ value, onOpen, onCopy }: { value: string; onOpen: () => void; onCopy: () => void }) {

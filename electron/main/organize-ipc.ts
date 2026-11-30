@@ -106,7 +106,7 @@ export function registerOrganizeIpc(
     if (!item) return null
     if (item.type !== type || !item.assets?.length) throw new Error('Group not found')
     return {
-      id: item.id, title: item.title, isPinned: !!item.is_pinned,
+      id: item.id, title: item.title, comment: item.comment, isPinned: !!item.is_pinned,
       assets: item.assets.map((asset) => ({
         id: asset.id, name: asset.original_name, caption: asset.caption, hasThumbnail: !!asset.thumb_path
       }))
@@ -145,18 +145,20 @@ export function registerOrganizeIpc(
     items.setAssetCaption(request.itemId, request.assetId, request.caption)
     notify(request.itemId)
   })
-  ipcMain.handle('stack:reorder', (event, value: unknown) => {
-    validate(event)
-    const request = payload(value)
-    if (!id(request.itemId)) throw new Error('Invalid item id')
-    items.reorderAssets(request.itemId, ids(request.assetIds))
-    notify(request.itemId)
-  })
   ipcMain.handle('stack:split', (event, value: unknown) => {
     validate(event)
     const request = payload(value)
     if (!id(request.itemId)) throw new Error('Invalid item id')
     const result = items.splitImages(request.itemId, ids(request.assetIds))
+    schedulePurge()
+    notify(request.itemId)
+    return result
+  })
+  ipcMain.handle('group:split', (event, value: unknown) => {
+    validate(event)
+    const request = payload(value)
+    if (!id(request.itemId)) throw new Error('Invalid item id')
+    const result = items.splitFiles(request.itemId, ids(request.assetIds))
     schedulePurge()
     notify(request.itemId)
     return result

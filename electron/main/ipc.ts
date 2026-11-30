@@ -47,9 +47,11 @@ export function registerIpc(
 ): void {
   const items = new ItemsRepository(db)
 
-  async function copyItem(id: number, plain = false): Promise<void> {
+  async function copyItem(id: number, plain = false, assetId?: number): Promise<void> {
     const item = items.get(id)
     if (!item) throw new Error('Item not found')
+    if (assetId !== undefined && ((item.type !== 'image' && item.type !== 'file') ||
+      !item.assets?.some((asset) => asset.id === assetId))) throw new Error('File not found in group')
     if (item.type === 'text' || item.type === 'url' || item.type === 'color') {
       if (item.content === null) throw new Error('Item has no text content')
       capture.suppress(`text:${sha256(Buffer.from(normalizedText(item.content), 'utf8'))}`)
@@ -58,7 +60,7 @@ export function registerIpc(
       return
     }
     if (plain) throw new Error('Plain-text paste is only available for text items')
-    let paths = item.assets?.map((asset) => asset.path) ?? []
+    let paths = item.assets?.filter((asset) => assetId === undefined || asset.id === assetId).map((asset) => asset.path) ?? []
     if (!paths.length) throw new Error('Item has no files')
     if (item.type === 'image' && paths.length === 1) {
       const image = nativeImage.createFromPath(paths[0]!)
@@ -83,7 +85,8 @@ export function registerIpc(
         release()
       }
     }
-    paths = (await prepareDrag(db, app.getPath('userData'), [id])).paths
+    paths = (await prepareDrag(db, app.getPath('userData'), [id], Number.POSITIVE_INFINITY,
+      assetId === undefined ? undefined : [assetId])).paths
     capture.suppress(`file:${sha256(Buffer.from(paths.join('\0'), 'utf8'))}`)
     if (!writeDropFilesNative(hwndOf(window), paths)) throw new Error('Could not write files to the clipboard')
     items.markUsed([id])
@@ -216,6 +219,14 @@ export function registerIpc(
     if (!validId(id)) throw new Error('Invalid item id')
     await copyItem(id)
     return true
+  })
+
+  ipcMain.handle('items:copy-asset', async (event, value: unknown) => {
+    validateSender(event, window)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid copy request')
+    const request = value as { itemId?: unknown; assetId?: unknown }
+    if (!validId(request.itemId) || !validId(request.assetId)) throw new Error('Invalid copy request')
+    await copyItem(request.itemId, false, request.assetId)
   })
 
   ipcMain.handle('items:paste', async (event, id: unknown) => {

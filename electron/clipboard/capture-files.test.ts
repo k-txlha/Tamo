@@ -28,7 +28,9 @@ describe('capture file rollback', () => {
   it('restores an existing thumbnail and never modifies a linked original when privacy changes', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-capture-privacy-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const original = join(root, 'original.png')
       writeFileSync(original, 'original content')
@@ -55,7 +57,9 @@ describe('capture file rollback', () => {
   it('does not overwrite a thumbnail path that is also a linked original', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-capture-linked-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const original = join(root, 'original.png')
       writeFileSync(original, 'original content')

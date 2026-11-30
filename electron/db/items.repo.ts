@@ -222,14 +222,14 @@ export class ItemsRepository {
         .get(targetId) as { position: number }
       let position = next.position
       const insert = this.db.prepare(`
-        INSERT INTO item_assets (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO item_assets (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption, original_path)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const source of sources) {
         if (!source) throw new Error('Item disappeared')
         for (const asset of source.assets ?? []) {
           insert.run(targetId, position++, asset.storage, asset.path, asset.original_name, asset.mime,
-            asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption)
+            asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption, asset.original_path ?? null)
         }
       }
       const now = Date.now()
@@ -257,6 +257,9 @@ export class ItemsRepository {
       ).get(input.contentHash) as { id: number } | undefined
 
       if (existing) {
+        const incoming = input.assets?.length === 1 ? input.assets[0] : undefined
+        const current = incoming ? assetsFor(this.db, existing.id) : []
+        if (incoming && current.length === 1) this.adoptOrigin(current[0]!, incoming)
         this.db.prepare(`
           UPDATE items
           SET last_used_at = ?, use_count = use_count + 1, updated_at = ?
@@ -290,8 +293,8 @@ export class ItemsRepository {
       const insertAsset = this.db.prepare(`
         INSERT INTO item_assets (
           item_id, position, storage, path, original_name, mime, size_bytes,
-          sha256, width, height, thumb_path, caption
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          sha256, width, height, thumb_path, caption, original_path
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
 
       for (const [position, asset] of (input.assets ?? []).entries()) {
@@ -307,7 +310,8 @@ export class ItemsRepository {
           asset.width,
           asset.height,
           asset.thumb_path,
-          asset.caption
+          asset.caption,
+          asset.original_path ?? null
         )
       }
 
@@ -324,6 +328,14 @@ export class ItemsRepository {
       if (!pinned) throw new Error('Could not protect uploaded item')
       return pinned
     })()
+  }
+
+  private adoptOrigin(existing: ItemAsset, incoming: Omit<ItemAsset, 'id' | 'item_id'>): void {
+    const origin = incoming.storage === 'linked' ? incoming.path : incoming.original_path
+    if (existing.storage === 'managed' && !existing.original_path && origin) {
+      this.db.prepare('UPDATE item_assets SET original_path = ? WHERE id = ? AND original_path IS NULL')
+        .run(origin, existing.id)
+    }
   }
 
   editedTextConflict(id: number, content: string, asNew: boolean): number | null {
@@ -469,27 +481,11 @@ export class ItemsRepository {
   setAssetCaption(itemId: number, assetId: number, caption: string | null): void {
     this.db.transaction(() => {
       const item = this.get(itemId)
-      if (!item || item.type !== 'image' || !item.assets?.some((asset) => asset.id === assetId)) {
-        throw new Error('Image not found in stack')
+      if (!item || (item.type !== 'image' && item.type !== 'file') || !item.assets?.some((asset) => asset.id === assetId)) {
+        throw new Error('File not found in group')
       }
       this.db.prepare('UPDATE item_assets SET caption = ? WHERE id = ? AND item_id = ?')
         .run(caption, assetId, itemId)
-      this.db.prepare('UPDATE items SET updated_at = ?, last_used_at = ? WHERE id = ?')
-        .run(Date.now(), Date.now(), itemId)
-      reindex(this.db, itemId)
-    })()
-  }
-
-  reorderAssets(itemId: number, assetIds: number[]): void {
-    this.db.transaction(() => {
-      const item = this.get(itemId)
-      if (!item || item.type !== 'image' || !item.assets ||
-        assetIds.length !== item.assets.length || new Set(assetIds).size !== assetIds.length ||
-        assetIds.some((id) => !item.assets!.some((asset) => asset.id === id))) {
-        throw new Error('Invalid image order')
-      }
-      const update = this.db.prepare('UPDATE item_assets SET position = ? WHERE id = ? AND item_id = ?')
-      assetIds.forEach((id, position) => update.run(position, id, itemId))
       this.db.prepare('UPDATE items SET updated_at = ?, last_used_at = ? WHERE id = ?')
         .run(Date.now(), Date.now(), itemId)
       reindex(this.db, itemId)
@@ -516,10 +512,12 @@ export class ItemsRepository {
           const existing = this.get(existingRow.id)
           if (!existing || existing.type !== 'image' || existing.assets?.length !== 1) throw new Error('Invalid matching image')
           const caption = combineCaptions(existing.assets[0]!.caption, asset.caption)
-          const comment = combineComments([existing.comment, ungroup && index === 0 ? item.comment : null])
+          this.adoptOrigin(existing.assets[0]!, asset)
+          const comment = combineComments([existing.comment, asset.caption, ungroup && index === 0 ? item.comment : null])
           const title = ungroup && index === 0 ? combineTitles([existing, item]) : existing.title
           this.db.prepare('UPDATE item_assets SET caption = ? WHERE id = ?').run(caption, existing.assets[0]!.id)
-          this.db.prepare('UPDATE items SET title = ?, comment = ?, updated_at = ? WHERE id = ?').run(title, comment, Date.now(), existing.id)
+          this.db.prepare('UPDATE items SET title = ?, comment = ?, is_sensitive = ?, updated_at = ? WHERE id = ?')
+            .run(title, comment, existing.is_sensitive || item.is_sensitive ? 1 : 0, Date.now(), existing.id)
           if (item.is_pinned && !existing.is_pinned) this.pin(existing.id, true)
           reindex(this.db, existing.id)
           destination = existing
@@ -527,8 +525,8 @@ export class ItemsRepository {
           const { id: _id, item_id: _itemId, ...copy } = asset
           destination = this.insertOrBump({
             type: 'image', title: ungroup && index === 0 ? item.title || asset.original_name : asset.original_name,
-            comment: ungroup && index === 0 ? item.comment : null,
-            contentHash: hash, source: item.source, assets: [{ ...copy, position: 0 }]
+            comment: combineComments([asset.caption, ungroup && index === 0 ? item.comment : null]),
+            contentHash: hash, source: item.source, isSensitive: !!item.is_sensitive, assets: [{ ...copy, position: 0 }]
           })
           if (item.is_pinned) this.pin(destination.id, true)
         }
@@ -591,18 +589,21 @@ export class ItemsRepository {
     const match = this.db.prepare('SELECT id FROM items WHERE content_hash = ? AND deleted_at IS NULL AND id != ?')
       .get(hash, itemId) as { id: number } | undefined
     if (!match) {
-      this.db.prepare('UPDATE items SET content_hash = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
-        .run(hash, Date.now(), Date.now(), itemId)
+      const comment = combineComments([item.comment, asset.caption])
+      this.db.prepare('UPDATE items SET content_hash = ?, comment = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
+        .run(hash, comment, Date.now(), Date.now(), itemId)
       reindex(this.db, itemId)
       return
     }
     const existing = this.get(match.id)
     if (!existing || existing.type !== 'image' || existing.assets?.length !== 1) throw new Error('Invalid matching image')
     const caption = combineCaptions(existing.assets[0]!.caption, asset.caption)
-    const comment = combineComments([existing.comment, item.comment])
+    this.adoptOrigin(existing.assets[0]!, asset)
+    const comment = combineComments([existing.comment, item.comment, caption])
     const title = combineTitles([existing, item])
     this.db.prepare('UPDATE item_assets SET caption = ? WHERE id = ?').run(caption, existing.assets[0]!.id)
-    this.db.prepare('UPDATE items SET title = ?, comment = ?, updated_at = ? WHERE id = ?').run(title, comment, Date.now(), existing.id)
+    this.db.prepare('UPDATE items SET title = ?, comment = ?, is_sensitive = ?, updated_at = ? WHERE id = ?')
+      .run(title, comment, existing.is_sensitive || item.is_sensitive ? 1 : 0, Date.now(), existing.id)
     if (item.is_pinned && !existing.is_pinned) this.pin(existing.id, true)
     this.db.prepare('UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(Date.now(), Date.now(), itemId)
     reindex(this.db, existing.id)
@@ -704,11 +705,43 @@ export class ItemsRepository {
         const title = item.title === `${item.assets.length} files`
           ? remaining.length === 1 ? remaining[0]!.original_name : `${remaining.length} files`
           : item.title
-        this.db.prepare('UPDATE items SET content_hash = ?, title = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
-          .run(hash, title, now, now, itemId)
+        const comment = remaining.length === 1 ? combineComments([item.comment, remaining[0]!.caption]) : item.comment
+        this.db.prepare('UPDATE items SET content_hash = ?, title = ?, comment = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
+          .run(hash, title, comment, now, now, itemId)
         reindex(this.db, itemId)
       }
       return { before, after: before.map((value) => this.snapshot(value.row.id)), removedIds }
+    })()
+  }
+
+  splitFiles(itemId: number, assetIds: number[]): number[] {
+    return this.db.transaction(() => {
+      const item = this.get(itemId)
+      if (!item || item.type !== 'file' || !item.assets || item.assets.length < 2 ||
+        !assetIds.length || new Set(assetIds).size !== assetIds.length ||
+        assetIds.some((id) => !item.assets!.some((asset) => asset.id === id))) {
+        throw new Error('Invalid file selection')
+      }
+      const selected = item.assets.filter((asset) => assetIds.includes(asset.id))
+      const ungroup = selected.length === item.assets.length
+      const removal = this.removeFileAssets(itemId, assetIds)
+      for (const [index, asset] of selected.entries()) {
+        const hash = asset.storage === 'linked'
+          ? `file:${createHash('sha256').update(asset.path).digest('hex')}`
+          : asset.sha256 ? `managed:file:${asset.sha256}` : null
+        if (!hash) throw new Error('Cannot identify this managed file safely')
+        if (this.db.prepare('SELECT id FROM items WHERE content_hash = ? AND deleted_at IS NULL').get(hash)) {
+          throw new Error('A matching file already exists; resolve the duplicate before moving it out')
+        }
+        const title = ungroup && index === 0 ? combineTitles([item], asset.original_name) : asset.original_name
+        const comment = combineComments([asset.caption, ungroup && index === 0 ? item.comment : null])
+        const id = removal.removedIds[index]!
+        this.db.prepare('UPDATE items SET content_hash = ?, title = ?, comment = ?, deleted_at = NULL, is_pinned = 0, pin_order = NULL WHERE id = ?')
+          .run(hash, title, comment, id)
+        if (item.is_pinned) this.pin(id, true)
+        reindex(this.db, id)
+      }
+      return removal.removedIds
     })()
   }
 
@@ -745,7 +778,7 @@ export class ItemsRepository {
       `)
       const insert = this.db.prepare(`
         INSERT INTO item_assets (id, item_id, position, storage, path, original_name, mime, size_bytes,
-          sha256, width, height, thumb_path, caption) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          sha256, width, height, thumb_path, caption, original_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const { row, assets } of removal.before) {
         update.run(row.type, row.title, row.content, row.html, row.comment, row.language,
@@ -753,7 +786,7 @@ export class ItemsRepository {
           row.created_at, row.updated_at, row.last_used_at, row.deleted_at, row.id)
         for (const asset of assets) {
           insert.run(asset.id, asset.item_id, asset.position, asset.storage, asset.path, asset.original_name,
-            asset.mime, asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption)
+            asset.mime, asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption, asset.original_path ?? null)
         }
         reindex(this.db, row.id)
       }

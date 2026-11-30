@@ -9,6 +9,7 @@ import { exportBackup, importBackup } from './backup'
 
 const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
 const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
 
 describe('folder backup', () => {
   it('merges history and managed files while preserving conflicts and linked originals', async () => {
@@ -16,8 +17,8 @@ describe('folder backup', () => {
     const source = join(base, 'source')
     const target = join(base, 'target')
     const folder = join(base, 'backup')
-    const from = openDb(join(source, 'whelf.db'), [migration, removeCode])
-    const to = openDb(join(target, 'whelf.db'), [migration, removeCode])
+    const from = openDb(join(source, 'whelf.db'), [migration, removeCode, originalPaths])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mkdirSync(join(source, 'assets'))
       const managed = join(source, 'assets', 'a'.repeat(64))
@@ -29,7 +30,7 @@ describe('folder backup', () => {
       repo.pin(copied.id, true)
       const saved = repo.insertOrBump({
         type: 'file', contentHash: 'file:managed', assets: [{
-          position: 0, storage: 'managed', path: managed, original_name: 'saved.txt',
+          position: 0, storage: 'managed', path: managed, original_path: linked, original_name: 'saved.txt',
           mime: null, size_bytes: 12, sha256: 'a'.repeat(64), width: null, height: null,
           thumb_path: null, caption: null
         }]
@@ -54,6 +55,7 @@ describe('folder backup', () => {
       expect(to.prepare('SELECT value FROM settings WHERE key = ?').get('example')).toEqual({ value: 'current' })
       const restored = new ItemsRepository(to).list(null)
       expect(restored.find((item) => item.content_hash === 'file:managed')?.is_pinned).toBe(1)
+      expect(restored.find((item) => item.content_hash === 'file:managed')?.assets?.[0]?.original_path).toBe(linked)
       expect(new ItemsRepository(to).listCards(null, 'saved', 50, 0).total).toBe(1)
       expect(restored.find((item) => item.content_hash === 'file:linked')?.assets?.[0]?.path).toBe(linked)
       expect(readFileSync(linked, 'utf8')).toBe('original file')
@@ -68,7 +70,7 @@ describe('folder backup', () => {
   it('reports skipped code from legacy backups without changing current history', async () => {
     const base = mkdtempSync(join(tmpdir(), 'whelf-old-backup-'))
     const from = openDb(join(base, 'source', 'whelf.db'), [migration])
-    const to = openDb(join(base, 'target', 'whelf.db'), [migration, removeCode])
+    const to = openDb(join(base, 'target', 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       from.prepare(`INSERT INTO items
         (type, content, content_hash, created_at, updated_at, last_used_at)
@@ -86,13 +88,40 @@ describe('folder backup', () => {
     }
   })
 
+  it('imports version 2 assets without inventing their original locations', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'whelf-legacy-asset-'))
+    const source = join(base, 'source')
+    const target = join(base, 'target')
+    const from = openDb(join(source, 'whelf.db'), [migration, removeCode])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths])
+    try {
+      mkdirSync(join(source, 'assets'))
+      const path = join(source, 'assets', 'c'.repeat(64))
+      writeFileSync(path, 'legacy')
+      const item = from.prepare(`INSERT INTO items
+        (type, content_hash, created_at, updated_at, last_used_at)
+        VALUES ('file', 'legacy-file', 1, 1, 1)`).run()
+      from.prepare(`INSERT INTO item_assets
+        (item_id, position, storage, path, original_name, size_bytes)
+        VALUES (?, 0, 'managed', ?, 'legacy.txt', 6)`).run(item.lastInsertRowid, path)
+      const folder = join(base, 'backup')
+      await exportBackup(from, source, folder)
+      await importBackup(to, target, folder)
+      expect(new ItemsRepository(to).list(null)[0]?.assets?.[0]?.original_path).toBeNull()
+    } finally {
+      from.close()
+      to.close()
+      rmSync(base, { recursive: true, force: true })
+    }
+  })
+
   it('rejects managed path escapes and conflicting destination files without overwriting them', async () => {
     const base = mkdtempSync(join(tmpdir(), 'whelf-backup-'))
     const source = join(base, 'source')
     const target = join(base, 'target')
     const folder = join(base, 'backup')
-    const from = openDb(join(source, 'whelf.db'), [migration])
-    const to = openDb(join(target, 'whelf.db'), [migration])
+    const from = openDb(join(source, 'whelf.db'), [migration, removeCode, originalPaths])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mkdirSync(join(source, 'assets'))
       const name = 'b'.repeat(64)

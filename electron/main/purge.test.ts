@@ -8,10 +8,39 @@ import { purgeDeleted } from './purge'
 import { reserveStoragePath } from './storage-lock'
 
 describe('purge', () => {
+  it('does not delete a managed path recorded as an original, even when both items are deleted', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-purge-origin-'))
+    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql']
+      .map((name) => readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', name), 'utf8'))
+    const db = openDb(join(root, 'whelf.db'), migrations)
+    try {
+      mkdirSync(join(root, 'assets'))
+      const original = join(root, 'assets', 'a'.repeat(64))
+      const copy = join(root, 'assets', 'b'.repeat(64))
+      writeFileSync(original, 'original')
+      writeFileSync(copy, 'copy')
+      const asset = {
+        position: 0, storage: 'managed' as const, path: original, original_name: 'file.txt', mime: null,
+        size_bytes: 8, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }
+      const repo = new ItemsRepository(db)
+      const owner = repo.insertOrBump({ type: 'file', contentHash: 'owner', assets: [asset] })
+      const other = repo.insertOrBump({ type: 'file', contentHash: 'other', assets: [{ ...asset, path: copy, original_path: original }] })
+      repo.delete([owner.id, other.id])
+      await purgeDeleted(db, root, Date.now() + 60_001)
+      expect(readFileSync(original, 'utf8')).toBe('original')
+      expect(existsSync(copy)).toBe(false)
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
   it('keeps linked files and files referenced by live or still-undoable items', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-purge-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mkdirSync(join(root, 'assets'))
       mkdirSync(join(root, 'thumbs'))
@@ -49,7 +78,9 @@ describe('purge', () => {
   it('refuses to delete an out-of-storage managed path and leaves its row intact', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-purge-unsafe-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const path = join(root, 'original.txt')
       writeFileSync(path, 'original')
@@ -71,7 +102,9 @@ describe('purge', () => {
   it('does not remove an asset reserved by an in-flight import', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-purge-reserved-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mkdirSync(join(root, 'assets'))
       const path = join(root, 'assets', 'c'.repeat(64))

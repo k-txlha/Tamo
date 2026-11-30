@@ -33,10 +33,54 @@ vi.mock('../native/paste', () => ({ pasteInto: mocks.paste }))
 vi.mock('../clipboard/write', () => ({ writeText: mocks.writeText, writeImage: mocks.writeImage }))
 
 describe('image copy fallback', () => {
+  it('copies only a validated group member using the regular image and file behavior', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-member-copy-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    try {
+      mocks.root = root
+      mocks.writeFiles.mockClear()
+      mocks.writeImage.mockClear()
+      const paths = ['one.txt', 'two.txt'].map((name) => join(root, name))
+      paths.forEach((path) => writeFileSync(path, 'original'))
+      const repo = new ItemsRepository(db)
+      const group = repo.insertOrBump({ type: 'file', contentHash: 'group', assets: paths.map((path, position) => ({
+        position, storage: 'linked', path, original_name: `${position}.txt`, mime: null,
+        size_bytes: 8, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      })) })
+      const image = repo.insertOrBump({ type: 'image', contentHash: 'images', assets: paths.map((path, position) => ({
+        position, storage: 'linked', path, original_name: `${position}.png`, mime: null,
+        size_bytes: 8, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      })) })
+      const window = new BrowserWindow()
+      registerIpc(db, window, new ClipboardCapture(db, window), () => 0n)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const copy = mocks.handlers.get('items:copy-asset')!
+      await copy(event, { itemId: group.id, assetId: group.assets![1]!.id })
+      expect(mocks.writeFiles).toHaveBeenCalledWith(1n, [paths[1]])
+      mocks.empty = false
+      await copy(event, { itemId: image.id, assetId: image.assets![0]!.id })
+      expect(mocks.writeImage).toHaveBeenCalledOnce()
+      await expect(copy(event, { itemId: group.id, assetId: image.assets![0]!.id })).rejects.toThrow('File not found in group')
+      await expect(copy({ sender: {}, senderFrame: {} }, { itemId: group.id, assetId: group.assets![0]!.id })).rejects.toThrow('Invalid IPC sender')
+      expect(paths.map((path) => readFileSync(path, 'utf8'))).toEqual(['original', 'original'])
+    } finally {
+      mocks.empty = true
+      mocks.writeFiles.mockClear()
+      mocks.writeImage.mockClear()
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('notifies before copying unsupported images as files, and does not fall back for missing files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-image-copy-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const path = join(root, 'image.gif')
       writeFileSync(path, 'synthetic image')
@@ -85,7 +129,9 @@ describe('image copy fallback', () => {
   it('requires confirmation before deleting pinned cards', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-delete-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       const repo = new ItemsRepository(db)
       const item = repo.insertOrBump({ type: 'text', content: 'pinned', contentHash: 'pinned-delete' })
@@ -109,7 +155,9 @@ describe('image copy fallback', () => {
   it('uses the plain-text default without applying it to image items', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-plain-default-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration])
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
     try {
       mocks.writeText.mockClear()
       mocks.writeImage.mockClear()
