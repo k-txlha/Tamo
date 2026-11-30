@@ -86,8 +86,10 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .header .upload { width: 40px; height: 40px; background: var(--toolbar); }
 .header .upload:hover { background: var(--toolbar-active); color: var(--toolbar-active-text); }
 .rail { flex: 1; min-height: 0; min-width: 0; overflow: auto; scrollbar-width: none; position: relative; }
-.position-top .rail { mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent); }
-.position-left .rail, .position-right .rail { mask-image: linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent); }
+.position-top .rail { mask-image: linear-gradient(to right, black 0, black calc(100% - 8px), transparent); }
+.position-top .rail.has-scrolled { mask-image: linear-gradient(to right, transparent, black 8px, black calc(100% - 8px), transparent); }
+.position-left .rail, .position-right .rail { mask-image: linear-gradient(to bottom, black 0, black calc(100% - 8px), transparent); }
+.position-left .rail.has-scrolled, .position-right .rail.has-scrolled { mask-image: linear-gradient(to bottom, transparent, black 8px, black calc(100% - 8px), transparent); }
 .rail::-webkit-scrollbar { display: none; }
 .rail-inner { position: relative; height: 100%; min-width: 100%; }
 .virtual-card { position: absolute; left: 0; top: 0; height: 100%; padding-right: 16px; }

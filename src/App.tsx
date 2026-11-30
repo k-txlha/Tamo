@@ -149,6 +149,7 @@ export function App() {
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const [railScrolled, setRailScrolled] = useState(false)
   const [newestId, setNewestId] = useState<number | null>(null)
   const [selection, setSelection] = useState<Set<number>>(() => new Set())
   const [anchorId, setAnchorId] = useState<number | null>(null)
@@ -359,6 +360,7 @@ export function App() {
     setTotal(0)
     setSelected(0)
     railRef.current?.scrollTo({ left: 0, top: 0 })
+    setRailScrolled(false)
     fetchPage(0, generation.current)
     return () => { generation.current += 1 }
   }, [fetchPage, version])
@@ -375,6 +377,7 @@ export function App() {
     virtualizer.measure()
     railRef.current?.scrollTo({ left: 0, top: 0 })
     setScrolled(false)
+    setRailScrolled(false)
   }, [side, virtualizer])
   useEffect(() => {
     const last = virtualItems[virtualItems.length - 1]
@@ -773,8 +776,12 @@ export function App() {
           {undo && <div className="undo-notice" role="status">{undo.label} <button onClick={undoAction}>Undo</button></div>}
           {dropActive && <div className="drop-overlay" aria-hidden="true">Drop to save</div>}
           {progress && <div className="progress" role="status">Saving {progress.index + 1} of {progress.count}: {progress.total ? Math.round(progress.copied * 100 / progress.total) : 100}%</div>}
-          <div className="rail" ref={railRef} role="listbox" aria-label="Clipboard history"
-            onScroll={(event) => setScrolled(side ? event.currentTarget.scrollTop > 400 : event.currentTarget.scrollLeft > 400)}>
+          <div className={`rail ${railScrolled ? 'has-scrolled' : ''}`} ref={railRef} role="listbox" aria-label="Clipboard history"
+            onScroll={(event) => {
+              const offset = side ? event.currentTarget.scrollTop : event.currentTarget.scrollLeft
+              setRailScrolled(offset > 0)
+              setScrolled(offset > 400)
+            }}>
             {!loading && total === 0 && <div className="empty"><Braces size={26} /><strong>{search ? 'No matching items' : 'Your shelf is empty'}</strong><span>{search ? 'Try a different search.' : 'Copy something to see it here.'}</span></div>}
             <div className="rail-inner" style={side ? { height: virtualizer.getTotalSize() } : { width: virtualizer.getTotalSize() }}>
               {virtualItems.map((virtual) => {

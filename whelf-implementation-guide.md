@@ -51,6 +51,8 @@ features in this guide:
 - Keep the normal toolbar visible during selection. Remove the card-level More and
   Copy buttons; right-click remains the item-options entry point. Make the selection
   control smaller and cards larger with more spacing, without selection borders.
+  At the start of the card rail, keep the first card's leading edge fully visible;
+  retain the edge fade when scrolling.
 - Selected dock images and files can be dragged onto another image or file card to
   combine them into one image stack or, for mixed/other files, one file group.
   Preserve their assets, pin status and compatible metadata; reject conflicts rather
