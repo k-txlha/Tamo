@@ -56,6 +56,7 @@ export interface WhelfApi {
   getStack: (id: number) => Promise<StackDetails | null>
   getFileGroup: (id: number) => Promise<StackDetails | null>
   mergeStack: (ids: number[]) => Promise<void>
+  mergeFileItems: (target: number, ids: number[]) => Promise<void>
   setStackCaption: (itemId: number, assetId: number, caption: string | null) => Promise<void>
   reorderStack: (itemId: number, assetIds: number[]) => Promise<void>
   splitStack: (itemId: number, assetIds: number[]) => Promise<number[]>

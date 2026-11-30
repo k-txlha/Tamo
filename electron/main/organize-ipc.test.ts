@@ -30,6 +30,43 @@ vi.mock('../native/fileDrop', () => ({ writeDropFilesNative: mocks.files }))
 vi.mock('../clipboard/write', () => ({ writeText: mocks.text }))
 
 describe('organization IPC', () => {
+  it('validates and merges internal image/file drags without changing linked originals', () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-merge-ipc-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration])
+    try {
+      const window = new BrowserWindow()
+      registerOrganizeIpc(db, window, new DockController(window, 'top', () => {}, () => {}),
+        new ClipboardCapture(db, window), root, () => {})
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const make = (name: string, type: 'image' | 'file') => {
+        const path = join(root, name)
+        writeFileSync(path, name)
+        return repo.insertOrBump({ type, contentHash: name, assets: [{
+          position: 0, storage: 'linked', path, original_name: name, mime: null,
+          size_bytes: name.length, sha256: null, width: null, height: null, thumb_path: null, caption: null
+        }] })
+      }
+      const source = make('image.png', 'image')
+      const target = make('document.txt', 'file')
+      repo.pin(source.id, true)
+      const merge = mocks.handlers.get('group:merge')!
+      expect(() => merge({ sender: {}, senderFrame: {} }, { target: target.id, ids: [source.id] })).toThrow('Invalid IPC sender')
+      expect(() => merge(event, { target: target.id, ids: [source.id, source.id] })).toThrow('Invalid item selection')
+      expect(() => merge(event, { target: 999, ids: [source.id] })).toThrow('Invalid drop target')
+      merge(event, { target: target.id, ids: [source.id] })
+      expect(repo.get(target.id)).toMatchObject({ type: 'file', is_pinned: 1 })
+      expect(repo.get(target.id)?.assets).toHaveLength(2)
+      expect(repo.get(source.id)).toBeNull()
+      expect(readFileSync(join(root, 'image.png'), 'utf8')).toBe('image.png')
+      expect(readFileSync(join(root, 'document.txt'), 'utf8')).toBe('document.txt')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('copies text selections as text and mixed selections as named files', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-organize-ipc-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')

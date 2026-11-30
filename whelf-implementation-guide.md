@@ -29,11 +29,55 @@ A lightweight Windows clipboard shelf built with **Electron + SQLite**, with an 
 
 ## 1. Scope and key decisions
 
+### Approved UI and scope changes
+
+The following user-approved changes supersede earlier references to the affected
+features in this guide:
+
+- Remove the dedicated code-snippet category, classification, preview and editor.
+  New code-like clipboard text is ordinary text. The user explicitly approved
+  permanent removal of all existing code items, including pinned items. Older
+  backup imports skip unsupported code items and report their count; backup files
+  themselves are not modified.
+- Remove New stack and dock-position controls from the toolbar. Dock position is
+  changed in Settings. Selecting multiple files in the upload dialog automatically
+  creates an image stack when all are images, or one file group otherwise,
+  including mixed images and other files. Selecting existing dock cards does not
+  automatically merge them.
+- Move card preview and comment actions to the item options menu. Remove its Close
+  entry and dismiss it when clicking outside. Include Copy, comment, Preview,
+  Delete and applicable Show in folder and Copy path actions. File-path actions are
+  offered only for items with a single file or image.
+- Keep the normal toolbar visible during selection. Remove the card-level More and
+  Copy buttons; right-click remains the item-options entry point. Make the selection
+  control smaller and cards larger with more spacing, without selection borders.
+- Selected dock images and files can be dragged onto another image or file card to
+  combine them into one image stack or, for mixed/other files, one file group.
+  Preserve their assets, pin status and compatible metadata; reject conflicts rather
+  than discard data. Internal drags should not show the external Drop to save overlay.
+- Keep normal native dragging, including native drag-to-merge, for compatibility
+  with other applications. For a path-free thumbnail preview during internal
+  merging, hold Alt while dragging image/file cards onto another image/file card;
+  this gesture stays inside Whelf. File cards and their merge previews use icons
+  appropriate to their file type; groups use a folder icon and unknown types a
+  generic file icon. File cards center a larger icon and filename. Image cards
+  retain image thumbnails. Native file dragging uses the Windows shell icon for
+  the first dragged file, with a generic fallback.
+- Remove Pin from right-click menus; use a circular pin control on the card, visible
+  for pinned items. Allow the options menu to extend outside the dock within the
+  application window, hide its scrollbar while retaining wheel scrolling, and match
+  the current theme. Style comments after the supplied reference. Use an original
+  outlined arrow cursor and the user-provided hand pointer for actionable controls;
+  retain text and drag cursors where appropriate.
+- Offer OLED Black, Dark and Light themes and apply the chosen theme throughout
+  Whelf. Existing retired dark themes migrate to Dark; the former System option
+  migrates to the current Windows light or dark appearance.
+
 ### 1.1 Requirement map
 
 | # | Requirement | Section |
 |---|---|---|
-| F1 | Copy text, images, URLs, code, colors | 6 |
+| F1 | Copy text, images, URLs and colors | 6 |
 | F2 | Drop to copy | 7.3 |
 | F3 | Multi-file select and drag | 7.4, 8.3 |
 | F4 | Pick and drop to paste | 7.4 |
@@ -215,8 +259,12 @@ Storage layout:
 ├─ whelf.db
 ├─ assets/ab/ab3f...e1.png      (named by SHA-256)
 ├─ thumbs/ab3f...e1.png
-└─ drag-temp/                   (cleared on startup)
+└─ drag-temp/                   (staging older than 24 hours cleared on startup)
 ```
+
+Development runs use `%APPDATA%\Whelf-dev\` instead, to avoid touching an existing
+database at the production location. Whelf must reject an incompatible or newer
+database schema at startup rather than modifying or silently replacing it.
 
 ---
 
@@ -728,6 +776,10 @@ Store the original text unchanged. Trim only for classification.
 
 Flow: write to clipboard, hide dock, restore focus, wait for modifier keys to be released, send `Ctrl+V`.
 
+If Electron cannot decode an image file into pixels, notify the user and copy or paste
+the file using `CF_HDROP` instead. Some destinations may accept a file but not image
+pixels. This fallback was approved for Phase 4; do not silently substitute it.
+
 ```ts
 import koffi from 'koffi'
 import { GetAsyncKeyState, GetForegroundWindow, SetForegroundWindow } from './win32'
@@ -812,13 +864,14 @@ function onDrop(e: React.DragEvent, targetId?: number) {
 - Call `preventDefault()` on `dragover`, or the drop will not fire.
 - Also block default drop behaviour on `window`, so the app never navigates to a dropped file.
 - A browser image may arrive as a file with no local path, or only as a URL. If the path is empty, send the file's bytes (`arrayBuffer()`) to main. Downloading from a URL requires network access, so make that opt-in.
-- Show a full-dock **Drop to save** overlay while dragging.
+- Show a full-dock **Drop to save** overlay for external drags, not drags started in Whelf.
 
 | Dropped on | Result |
 |---|---|
 | Empty dock area | New item (several images become separate cards by default) |
 | Empty area with `Alt` held | New stack from all dropped images |
 | Image card or open stack | Add images to that stack |
+| Whelf image or file card onto another image or file card | Combine the cards as an image stack or file group |
 
 ### 7.4 Pick and drop to paste (drag out)
 
@@ -864,6 +917,12 @@ export function registerDrag(
 ```
 
 - `resolvePaths` must be **fast and synchronous**. Prepare temp files on pointer hover or pointer-down.
+- Phase 4 decision: automatic preparation stages at most 100 MB per drag. For a larger
+  staged selection, the first drag attempt starts preparation; show its status and ask
+  the user to drag again when ready. This avoids copying large files merely on hover.
+- Phase 4 decision: keep staging for at least 24 hours and remove older staging on
+  startup, because the Windows clipboard or a destination may still reference it.
+  References retained longer than this are not guaranteed to remain valid.
 - Managed assets have hashed names. Stage a hard link or copy in `drag-temp/` using the **original filename**.
 - Check that linked files still exist. Show **File moved or deleted** if not.
 - Resolve paths from item IDs only. Never accept raw paths from the renderer for drag-out.
@@ -882,10 +941,12 @@ export function registerDrag(
 - On the card, the comment becomes the **title line**, like EdgeDrop's notes.
 - Included in search.
 - Each image in a stack can also have a `caption`.
+- Phase 5 decision: combine comments when stacking images. If the combined comment
+  exceeds 200 characters, stop the merge and ask the user to shorten the comments.
 
 ### 8.2 Pinning (F7)
 
-- Pin icon on hover, in the context menu, or press `P`.
+- Pin icon on hover, always visible when pinned, or press `P`.
 - Pinned cards stay at the start of every category, followed by a thin divider.
 - Drag to reorder pinned cards and save `pin_order`. This internal reorder uses a pin handle, so it does not conflict with drag-out.
 
@@ -900,14 +961,18 @@ export function registerDrag(
 | `Delete` | Delete selected |
 | `Esc` | Clear selection, then close dock |
 
-When anything is selected, the header changes to a **selection bar**:
-
-`3 selected | Copy | Drag all | Pin | Stack | Delete | Unselect`
+The normal header stays visible. Drag a selected card to drag the selection; drag
+selected image or file cards onto another image or file card to combine them.
+The right-click menu provides selection actions; Escape clears the selection.
 
 - Store selected IDs in a `Set` plus one `anchorId` for ranges.
 - Clicking a card during selection mode toggles it instead of pasting.
 - Deleting a selection that includes pinned items asks for confirmation.
 - Individual files inside a group or stack can also be selected and dragged or removed.
+- Phase 5 decision: stop file-group removal if the remaining group matches another
+  existing card; ask the user to resolve the duplicate rather than merging it.
+- Phase 5 decision: Copy joins text-only selections with newlines; a selection
+  containing files or images is copied as files, with text exported as text files.
 
 ### 8.4 Delete, Clear and Undo (F13)
 
@@ -960,6 +1025,12 @@ Open with `Space`, the expand icon, or the context menu. The preview is a flyout
 - Editing text removes the saved `html`, so old formatting is never pasted.
 - Auto-save a draft in memory, hold the dock open, and ask before discarding changes.
 - Validate edited URLs and warn, but allow saving as plain text.
+- Phase 6 decisions: on an edit merge, combine distinct comments; if they exceed
+  200 characters, stop and ask the user to shorten them. Clean links remove only
+  `utm_*` parameters.
+- Phase 6 decision: use highlight.js for automatic code-preview highlighting,
+  since captured code has no language label; keep CodeMirror lazy-loaded for editing.
+  Automatic language detection is best effort.
 
 ### 8.7 Uploading files (F10)
 
@@ -998,10 +1069,10 @@ Example: a stack titled **Family Photos** holds all related images under one car
 
 Create a stack:
 
-- Select several image cards and press **Stack**.
+- Select several image cards and drag them onto an image or file card.
 - Drag one image card onto another.
 - Drop images onto an image card.
-- Use **New stack** and upload images.
+- Upload several images together.
 - Copy several image files together.
 
 Manage a stack:
@@ -1019,6 +1090,10 @@ Rules:
 - A stack's `content_hash` is `stack:<random UUID>`, so editing it never causes duplicate conflicts.
 - Merge in one transaction: move assets, renumber `position`, merge comments, keep pinned if either was pinned, delete the empty source, reindex.
 - If one image remains, recompute its normal hash. If that hash already exists, merge with that card.
+- Phase 5 decision: if matching images have different nonempty captions, stop the
+  split or merge and ask the user to reconcile the captions rather than discard one.
+- Phase 5 decision: if merging images would discard different custom names, stop
+  and ask the user to reconcile the names first.
 - A stack with zero images is deleted.
 
 ---
@@ -1094,7 +1169,9 @@ The base values follow EdgeDrop's `tokens.css`.
 }
 ```
 
-Bundle fonts locally and include their licenses.
+Bundle fonts locally and include their licenses before release. For Phase 3, the user
+approved using the local Windows fallback fonts and deferring this bundling to Phase 8;
+the application must not fetch fonts over the network.
 
 | Element | Size |
 |---|---|
@@ -1213,7 +1290,7 @@ export function useHorizontalWheel(ref: RefObject<HTMLElement | null>, enabled =
 | `Delete` | Delete |
 | `Ctrl+Z` | Undo delete |
 | `Ctrl+F` or just type | Search |
-| `Ctrl+1` to `Ctrl+7` | Categories |
+| `Ctrl+1` to `Ctrl+6` | Categories |
 | `Alt+1` to `Alt+9` | Quick paste by position |
 | `Esc` | Close one layer at a time |
 
@@ -1242,12 +1319,9 @@ When a text field is focused, single-key shortcuts must be disabled.
 
 | Theme | Dock | Card | Accent |
 |---|---|---|---|
-| Pitch Black (default) | `#000000` | `#141414` | `#8b5cf6` |
-| Graphite | `#111214` | `#1c1e21` | `#60a5fa` |
-| Midnight | `#080d1a` | `#111a2e` | `#38bdf8` |
-| Forest | `#07110c` | `#101d16` | `#34d399` |
+| OLED Black (default) | `#000000` | `#141414` | `#8b5cf6` |
+| Dark | `#18181b` | `#29292e` | `#8b5cf6` |
 | Light | `#f7f7f8` | `#ffffff` | `#6d28d9` |
-| System | Follows Windows light or dark | | |
 
 Offer a custom accent picker. Apply themes with `data-theme` on the root element. The flares and edge bar must use the same color variables.
 
@@ -1286,7 +1360,7 @@ WHERE deleted_at IS NULL
 | | Close on click outside | On |
 | | Keep dock open | Off |
 | | Hide in fullscreen apps | On |
-| **Appearance** | Theme and accent | Pitch Black |
+| **Appearance** | Theme and accent | OLED Black |
 | | Card density | Comfortable |
 | | Font size | Normal |
 | | Animation: full, reduced, off | Follow Windows |
@@ -1312,6 +1386,19 @@ WHERE deleted_at IS NULL
 - Item and storage limits remove the **oldest unprotected** items first.
 - If protected items alone exceed the budget, warn the user and delete nothing.
 - "Delete all data" is deliberately different from Clear.
+- Phase 7 decisions: backups are portable and unencrypted, with an explicit
+  warning. Import merges into current history and preserves existing items when
+  there are conflicts; importing keeps the current settings. A backup is a folder containing the database export and
+  managed files. For history and storage limits, only pinned items are protected;
+  comment and upload protection settings apply to retention. The storage budget
+  counts stored text and unique managed assets and thumbnails, not linked originals.
+  The budget is calculated from live items: text, titles, comments, languages,
+  filenames and captions plus unique managed assets and thumbnails. The budget
+  excludes database overhead, staging and orphaned files; physical disk use may
+  also differ while deleted files await purge.
+  Linked items retain their original paths in backups; their contents are not copied,
+  so links may be unavailable on another PC. Conservative secret detection is enabled
+  by default and is imperfect.
 
 ---
 
@@ -1506,6 +1593,10 @@ header, seven category tabs with All Items as default, type-specific cards, sear
 scrolling, virtualization and keyboard navigation.
 ```
 
+For image cards, implement the thumbnail-only portion of the ID-based `whelf://` protocol
+in this phase. Resolve IDs in main and serve only managed thumbnails; full asset serving
+and previews remain in Phase 6. This timing change was approved for Phase 3.
+
 **Done when:** it opens smoothly at 100%, 150% and 200% scaling and on two monitors.
 
 ### Phase 4: Drag and drop
@@ -1514,6 +1605,10 @@ scrolling, virtualization and keyboard navigation.
 Implement sections 7.3, 7.4 and 8.7: drop to copy, edge-drag opening, native drag-out,
 multi-item drag, temp file staging, upload button, managed and linked storage.
 ```
+
+For Phase 4 drag-and-drop, the user approved bringing forward only the minimal
+multi-selection and image-grouping behavior needed for multi-item drag and drops
+onto image cards. Full selection and stack-management controls remain in Phase 5.
 
 **Done when:** five mixed files drag into Explorer with correct names, and originals are never deleted.
 
@@ -1530,7 +1625,7 @@ reorder, captions and ungroup.
 ### Phase 6: Preview and editor
 
 ```text
-Implement sections 8.5 and 8.6. Lazy-load CodeMirror. Serve assets through whelf:// by ID.
+Implement sections 8.5 and 8.6. Lazy-load CodeMirror. Extend whelf:// to serve assets by ID.
 Never render copied HTML. Protect unsaved changes.
 ```
 

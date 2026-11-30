@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, normalize } from 'node:path'
-import { dialog, ipcMain, nativeImage, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import { app, dialog, ipcMain, nativeImage, type BrowserWindow, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import type Database from 'better-sqlite3'
 import { ItemsRepository } from '../db/items.repo'
 import type { DockController } from '../main/dock'
@@ -58,7 +58,7 @@ export function registerDragIpc(
 ): void {
   const service = new IngestService(db, root, window, getCopyLimit)
   const repository = new ItemsRepository(db)
-  const prepared = new Map<string, PreparedDrag>()
+  const prepared = new Map<string, { drag: PreparedDrag; icon: NativeImage }>()
   const consumed = new WeakSet<PreparedDrag>()
   let active: PreparedDrag | null = null
   let activeTimer: NodeJS.Timeout | undefined
@@ -192,35 +192,53 @@ export function registerDragIpc(
     const previous = preparationQueue
     preparationQueue = new Promise<void>((resolve) => { unlock = resolve })
     await previous
-    let drag: PreparedDrag
     try {
-      drag = await prepareDrag(db, root, selection, request.explicit ? Number.POSITIVE_INFINITY : MANAGED_LIMIT, assetIds)
+      const drag = await prepareDrag(db, root, selection, request.explicit ? Number.POSITIVE_INFINITY : MANAGED_LIMIT, assetIds)
+      const token = randomUUID()
+      if (drag.text !== null) return { needsAction: false as const, token, text: drag.text, url: drag.url }
+      let icon: NativeImage
+      try {
+        icon = await app.getFileIcon(drag.paths[0]!, { size: 'large' })
+        if (icon.isEmpty()) throw new Error('Empty shell icon')
+      } catch {
+        console.warn('Could not load a file icon for native dragging; using a generic icon')
+        const pixels = Buffer.alloc(32 * 32 * 4)
+        for (let y = 4; y < 28; y++) {
+          for (let x = 7; x < 25; x++) {
+            if (y < 10 && x > 18 + y - 4) continue
+            const offset = (y * 32 + x) * 4
+            pixels[offset] = pixels[offset + 1] = pixels[offset + 2] = 220
+            pixels[offset + 3] = 255
+          }
+        }
+        icon = nativeImage.createFromBuffer(pixels, { width: 32, height: 32 })
+      }
+      prepared.set(token, { drag, icon })
+      if (prepared.size > 6) {
+        const oldest = prepared.keys().next().value
+        if (oldest) {
+          const discarded = prepared.get(oldest)
+          prepared.delete(oldest)
+          window.webContents.send('drag:invalidated', oldest)
+          if (discarded?.drag.stagingDirectory) void rm(discarded.drag.stagingDirectory, { recursive: true, force: true })
+            .catch(() => console.error('Could not remove unused drag staging'))
+        }
+      }
+      return { needsAction: false as const, token, text: drag.text, url: drag.url }
     } catch (error) {
       if (error instanceof DragPreparationRequiresAction) return { needsAction: true as const }
       throw error
     } finally {
       unlock()
     }
-    const token = randomUUID()
-    if (drag.text !== null) return { needsAction: false as const, token, text: drag.text, url: drag.url }
-    prepared.set(token, drag)
-    if (prepared.size > 6) {
-      const oldest = prepared.keys().next().value
-      if (oldest) {
-        const discarded = prepared.get(oldest)
-        prepared.delete(oldest)
-        window.webContents.send('drag:invalidated', oldest)
-        if (discarded?.stagingDirectory) void rm(discarded.stagingDirectory, { recursive: true, force: true })
-          .catch(() => console.error('Could not remove unused drag staging'))
-      }
-    }
-    return { needsAction: false as const, token, text: drag.text, url: drag.url }
   })
   ipcMain.handle('drag:start', (event, token: unknown) => {
     validate(event)
     if (typeof token !== 'string') throw new Error('Invalid drag token')
-    const drag = prepared.get(token)
-    if (!drag || !drag.paths.length || drag.ids.some((id) => !repository.get(id))) throw new Error('Drag is no longer available')
+    const entry = prepared.get(token)
+    if (!entry) throw new Error('Drag is no longer available')
+    const { drag, icon } = entry
+    if (!drag.paths.length || drag.ids.some((id) => !repository.get(id))) throw new Error('Drag is no longer available')
     if (drag.assetIds && drag.assetIds.some((assetId) =>
       !repository.get(drag.ids[0]!)?.assets?.some((asset) => asset.id === assetId))) {
       throw new Error('Drag selection is no longer available')
@@ -238,8 +256,6 @@ export function registerDragIpc(
     clearTimeout(activeTimer)
     active = drag
     try {
-      const pixels = Buffer.alloc(16 * 16 * 4, 255)
-      const icon = nativeImage.createFromBuffer(pixels, { width: 16, height: 16 })
       event.sender.startDrag({ file: drag.paths[0]!, files: drag.paths, icon })
       if (!consumed.has(drag)) repository.markUsed(drag.ids)
     } finally {

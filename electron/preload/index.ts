@@ -53,6 +53,7 @@ const whelf: WhelfApi = {
   getStack: (id) => ipcRenderer.invoke('stack:get', id),
   getFileGroup: (id) => ipcRenderer.invoke('group:get', id),
   mergeStack: (ids) => ipcRenderer.invoke('stack:merge', ids),
+  mergeFileItems: (target, ids) => ipcRenderer.invoke('group:merge', { target, ids }),
   setStackCaption: (itemId, assetId, caption) => ipcRenderer.invoke('stack:caption', { itemId, assetId, caption }),
   reorderStack: (itemId, assetIds) => ipcRenderer.invoke('stack:reorder', { itemId, assetIds }),
   splitStack: (itemId, assetIds) => ipcRenderer.invoke('stack:split', { itemId, assetIds }),

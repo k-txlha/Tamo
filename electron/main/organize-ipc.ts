@@ -122,6 +122,19 @@ export function registerOrganizeIpc(
     schedulePurge()
     notify(merged.id)
   })
+  ipcMain.handle('group:merge', (event, value: unknown) => {
+    validate(event)
+    const request = payload(value)
+    if (!id(request.target)) throw new Error('Invalid drop target')
+    const selected = ids(request.ids)
+    const target = items.get(request.target)
+    if (!target || (target.type !== 'image' && target.type !== 'file')) throw new Error('Invalid drop target')
+    const sources = selected.filter((itemId) => itemId !== request.target)
+    if (!sources.length) return
+    const merged = items.mergeFileItems(request.target, sources)
+    schedulePurge()
+    notify(merged.id)
+  })
   ipcMain.handle('stack:caption', (event, value: unknown) => {
     validate(event)
     const request = payload(value)

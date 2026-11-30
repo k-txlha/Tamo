@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   send: vi.fn(),
   startDrag: vi.fn((_options: { files: string[] }) => {}),
+  fileIcon: { isEmpty: () => false },
+  fallbackIcon: {},
+  getFileIcon: vi.fn(async () => mocks.fileIcon),
   showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: [] as string[] }))
 }))
 
@@ -23,10 +26,10 @@ vi.mock('electron', () => ({
   },
   ipcMain: { handle: (name: string, handler: (event: unknown, ...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) },
   nativeImage: {
-    createFromBuffer: () => ({}),
+    createFromBuffer: () => mocks.fallbackIcon,
     createThumbnailFromPath: async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('thumbnail') })
   },
-  dialog: { showOpenDialog: mocks.showOpenDialog }, screen: {}, app: {}, clipboard: {}
+  dialog: { showOpenDialog: mocks.showOpenDialog }, screen: {}, app: { getFileIcon: mocks.getFileIcon }, clipboard: {}
 }))
 vi.mock('../native/win32', () => ({}))
 vi.mock('../native/fileDrop', () => ({}))
@@ -121,11 +124,25 @@ describe('drag IPC', () => {
       mocks.handlers.get('drag:start')!(event, tokens[6])
       expect(repository.list(null).filter((item) => item.use_count === 1)).toHaveLength(1)
       const payload = mocks.startDrag.mock.calls[0]?.[0] as { files: string[] }
+      expect(mocks.getFileIcon).toHaveBeenCalledWith(payload.files[0], { size: 'large' })
+      expect(mocks.startDrag.mock.calls[0]?.[0]).toMatchObject({ icon: mocks.fileIcon })
       await expect(mocks.handlers.get('ingest:files')!(event, {
         files: payload.files.map((path) => ({ path, name: 'file-6.txt', bytes: null })),
         target: null, stack: false
       })).resolves.toBeUndefined()
       expect(repository.list(null)).toHaveLength(7)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        mocks.getFileIcon.mockRejectedValueOnce(new Error('Shell icon unavailable'))
+        const fallback = await mocks.handlers.get('drag:prepare')!(event, {
+          ids: [repository.list(null)[0]!.id], explicit: false
+        }) as { token: string }
+        mocks.handlers.get('drag:start')!(event, fallback.token)
+        expect(mocks.startDrag.mock.calls[1]?.[0]).toMatchObject({ icon: mocks.fallbackIcon })
+        expect(warn).toHaveBeenCalledWith('Could not load a file icon for native dragging; using a generic icon')
+      } finally {
+        warn.mockRestore()
+      }
       const text = repository.insertOrBump({ type: 'text', content: 'text', contentHash: 'text-use' })
       mocks.handlers.get('drag:text-used')!(event, text.id)
       expect(repository.get(text.id)?.use_count).toBe(1)

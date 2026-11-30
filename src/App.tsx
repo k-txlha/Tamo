@@ -5,6 +5,7 @@ import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
+import { fileIcon } from './file-icon'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
@@ -59,7 +60,8 @@ function CardContent({ item }: { item: ItemCard }) {
     </div>
   }
   if (item.type === 'file') {
-    return <div className="file-content"><File size={30} aria-hidden="true" /><strong>{item.title || item.filename || 'File'}</strong><span>{item.assetCount > 1 ? `${item.assetCount} files` : sizeLabel(item.sizeBytes)}</span></div>
+    const Icon = fileIcon(item.filename, item.assetCount)
+    return <div className="file-content"><Icon size={56} aria-hidden="true" /><strong>{item.title || item.filename || 'File'}</strong><span>{item.assetCount > 1 ? `${item.assetCount} files` : sizeLabel(item.sizeBytes)}</span></div>
   }
   if (item.type === 'color') {
     const color = item.preview?.trim() || ''
@@ -78,11 +80,12 @@ function CardContent({ item }: { item: ItemCard }) {
   return <div className="text-content">{item.preview}</div>
 }
 
-function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onSelect, onPrepare, onDrag, onPin, onOpenStack, onMenu, onReorder }: {
+function ItemCardView({ item, selected, checked, disabled, isNew, side, action, onPaste, onSelect, onPrepare, onDrag, onDragEnd, onPin, onOpenStack, onMenu, onReorder }: {
   item: ItemCard; selected: boolean; checked: boolean; disabled: boolean; isNew: boolean
   side: boolean
   onPaste: (event: React.MouseEvent) => void; onSelect: () => void
   onPrepare: () => void; onDrag: (event: React.DragEvent) => void
+  onDragEnd: () => void
   onPin: () => void; onOpenStack: () => void
   onMenu: (event: React.MouseEvent) => void
   onReorder: (source: number, after: boolean) => void
@@ -91,7 +94,8 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
   const label = item.type === 'url' ? 'Link' : item.type[0]!.toUpperCase() + item.type.slice(1)
   return <div className={`card ${selected ? 'selected' : ''} ${checked ? 'checked' : ''} ${isNew ? 'new' : ''}`}
     role="option" aria-selected={selected} data-item-id={item.id} data-item-type={item.type}
-    draggable={!disabled} onMouseEnter={onPrepare} onMouseDown={onPrepare} onDragStart={onDrag}
+    title={item.type === 'image' || item.type === 'file' ? 'Alt-drag onto another card to combine' : undefined}
+    draggable={!disabled} onMouseEnter={onPrepare} onMouseDown={onPrepare} onDragStart={onDrag} onDragEnd={onDragEnd}
     onContextMenu={onMenu}
     onDragOver={(event) => {
       if (item.isPinned && event.dataTransfer.types.includes('application/x-whelf-pin')) {
@@ -112,11 +116,11 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
     }}>
     <button className="card-main" disabled={disabled} onClick={onPaste} aria-label={`${action === 'copy' ? 'Copy' : 'Paste'} ${item.title || label}`}>
       <CardContent item={item} />
-      <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.isPinned && <Pin size={11} />} {item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>
+      <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>
     </button>
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
-      aria-pressed={checked} title="Select for multi-item drag" onClick={onSelect}>{checked && <Check size={12} />}</button>
-    <button className="pin-action" disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
+      aria-pressed={checked} title="Select for multi-item drag; Alt-drag to combine" onClick={onSelect}>{checked && <Check size={12} />}</button>
+    <button className={`pin-action ${item.isPinned ? 'pinned' : ''}`} disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
       aria-label={item.isPinned ? 'Unpin item' : 'Pin item'} onClick={onPin}><Pin size={14} /></button>
     {(item.type === 'image' || item.type === 'file') && item.assetCount > 1 &&
       <button className="stack-open" onClick={onOpenStack}>{item.type === 'image' ? 'Open stack' : 'Open group'}</button>}
@@ -167,6 +171,7 @@ export function App() {
   const searchRef = useRef<HTMLInputElement>(null)
   const commentRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const commentPopoverRef = useRef<HTMLFormElement>(null)
   const generation = useRef(0)
   const pending = useRef(false)
   const itemsRef = useRef<ItemCard[]>([])
@@ -179,6 +184,8 @@ export function App() {
   const nativeDrag = useRef(false)
   const nativeDragTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const nativeDragSequence = useRef(0)
+  const mergeDrag = useRef<number[] | null>(null)
+  const overlayWasOpen = useRef(false)
   const side = status.position !== 'top'
   const canUseItems = search === debouncedSearch && !loading
 
@@ -211,12 +218,13 @@ export function App() {
     return () => clearTimeout(timer)
   }, [undo])
   useLayoutEffect(() => {
-    const element = menuRef.current
-    const parent = element?.parentElement
-    if (!element || !parent || !menu) return
-    element.style.left = `${Math.max(0, Math.min(menu.x, parent.clientWidth - element.offsetWidth))}px`
-    element.style.top = `${Math.max(0, Math.min(menu.y, parent.clientHeight - element.offsetHeight))}px`
-  }, [menu])
+    for (const [element, position] of [[menuRef.current, menu], [commentPopoverRef.current, comment]] as const) {
+      const parent = element?.parentElement
+      if (!element || !parent || !position) continue
+      element.style.left = `${Math.max(4, Math.min(position.x, parent.clientWidth - element.offsetWidth - 4))}px`
+      element.style.top = `${Math.max(4, Math.min(position.y, parent.clientHeight - element.offsetHeight - 4))}px`
+    }
+  }, [menu, comment])
   useEffect(() => {
     if (!menu) return
     const dismiss = (event: PointerEvent): void => {
@@ -225,6 +233,14 @@ export function App() {
     document.addEventListener('pointerdown', dismiss)
     return () => document.removeEventListener('pointerdown', dismiss)
   }, [menu])
+  useEffect(() => {
+    if (menu || comment) {
+      overlayWasOpen.current = true
+    } else if (overlayWasOpen.current) {
+      overlayWasOpen.current = false
+      if (!document.querySelector('.dock-shell:hover')) window.whelf.setDockInteractive(false).catch(reportError)
+    }
+  }, [menu, comment, reportError])
   useEffect(() => {
     setSelection(new Set())
     setAnchorId(null)
@@ -296,7 +312,11 @@ export function App() {
       if (status.mode === 'keyboard') setTimeout(() => searchRef.current?.focus(), 0)
       return () => cancelAnimationFrame(frame)
     }
-    if (status.state === 'closing' || status.state === 'hidden' || status.state === 'indicator') setVisible(false)
+    if (status.state === 'closing' || status.state === 'hidden' || status.state === 'indicator') {
+      setVisible(false)
+      setMenu(null)
+      setComment(null)
+    }
   }, [status.state, status.mode, settingsInfo?.preferences.reopenAll])
 
   const fetchPage = useCallback((offset: number, currentGeneration: number) => {
@@ -461,11 +481,8 @@ export function App() {
   }, [undo, refresh, reportError])
   const showComment = useCallback((item: ItemCard) => {
     setMenu(null)
-    const root = document.querySelector<HTMLElement>('.dock-content')?.getBoundingClientRect()
     const card = document.querySelector<HTMLElement>(`[data-item-id="${item.id}"]`)?.getBoundingClientRect()
-    const x = root && card ? Math.max(0, Math.min(card.left - root.left, root.width - 260)) : 14
-    const y = root && card ? Math.max(0, Math.min(card.top - root.top, root.height - 70)) : 14
-    setComment({ id: item.id, value: item.comment ?? '', x, y })
+    setComment({ id: item.id, value: item.comment ?? '', x: card?.left ?? 14, y: card?.bottom ?? 14 })
   }, [])
   const saveComment = useCallback(() => {
     if (!comment) return
@@ -521,6 +538,33 @@ export function App() {
     }
   }, [prepareIds, reportError, startNativeDrag])
   const startDrag = useCallback((event: React.DragEvent, item: ItemCard) => {
+    if (event.altKey && (item.type === 'image' || item.type === 'file')) {
+      mergeDrag.current = dragIds(item)
+      event.dataTransfer.setData('application/x-whelf-merge', '1')
+      event.dataTransfer.effectAllowed = 'move'
+      const preview = document.createElement('div')
+      preview.className = 'merge-drag-image'
+      const source = event.currentTarget.querySelector<HTMLImageElement>('.image-content img')
+      const icon = event.currentTarget.querySelector('.image-content svg, .file-content svg')
+      if (source?.complete && source.naturalWidth) {
+        const canvas = document.createElement('canvas')
+        canvas.width = 48
+        canvas.height = 48
+        const context = canvas.getContext('2d')
+        if (context) {
+          context.drawImage(source, 0, 0, 48, 48)
+          preview.appendChild(canvas)
+        }
+      }
+      if (!preview.hasChildNodes()) {
+        if (icon) preview.appendChild(icon.cloneNode(true))
+        else preview.textContent = item.type === 'image' ? 'Image' : 'File'
+      }
+      document.body.appendChild(preview)
+      event.dataTransfer.setDragImage(preview, 24, 24)
+      requestAnimationFrame(() => preview.remove())
+      return
+    }
     startDragIds(event, dragIds(item))
   }, [dragIds, startDragIds])
   const handleDrop = useCallback((event: React.DragEvent) => {
@@ -531,6 +575,14 @@ export function App() {
     const targetElement = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-item-id]') : null
     const target = targetElement && (targetElement.dataset.itemType === 'image' || targetElement.dataset.itemType === 'file')
       ? Number(targetElement.dataset.itemId) : null
+    if (event.dataTransfer.types.includes('application/x-whelf-merge')) {
+      const ids = mergeDrag.current
+      mergeDrag.current = null
+      if (!ids) { setError('Invalid internal drag'); return }
+      if (target === null) return
+      window.whelf.mergeFileItems(target, ids).then(() => setSelection(new Set())).catch(reportError)
+      return
+    }
     const files = Array.from(event.dataTransfer.files)
     let task: Promise<void>
     if (files.length) {
@@ -663,10 +715,11 @@ export function App() {
         onDragEnter={(event) => {
           if (event.dataTransfer.types.includes('application/x-whelf-pin')) return
           event.preventDefault()
-          if (!event.dataTransfer.types.includes('application/x-whelf-item') && !nativeDrag.current) setDropActive(true)
+          if (!event.dataTransfer.types.includes('application/x-whelf-item') &&
+            !event.dataTransfer.types.includes('application/x-whelf-merge') && !nativeDrag.current) setDropActive(true)
           window.whelf.setDockInteractive(true).catch(reportError)
         }}
-        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'copy' }}
+        onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = event.dataTransfer.types.includes('application/x-whelf-merge') ? 'move' : 'copy' }}
         onDragLeave={(event) => {
           if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) {
             setDropActive(false)
@@ -730,19 +783,15 @@ export function App() {
                   {item ? <ItemCardView item={item} selected={selected === virtual.index} checked={selection.has(item.id)}
                     disabled={!canUseItems} isNew={item.id === newestId} side={side}
                     action={settingsInfo?.preferences.clickAction} onPrepare={() => prepare(item)}
-                    onDrag={(event) => startDrag(event, item)} onSelect={() => toggleSelection(item.id)}
+                    onDrag={(event) => startDrag(event, item)} onDragEnd={() => { mergeDrag.current = null }} onSelect={() => toggleSelection(item.id)}
                     onPin={() => pin(item)}
                     onOpenStack={() => item.type === 'image' ? setStackId(item.id) : setGroupId(item.id)}
                     onReorder={(source, after) => window.whelf.reorderPin(source, item.id, after).catch(reportError)}
                     onMenu={(event) => {
                       event.preventDefault()
                       event.stopPropagation()
-                      const bounds = event.currentTarget.closest('.dock-content')?.getBoundingClientRect()
-                      if (!bounds) return
-                      const anchor = event.type === 'click' && event.detail === 0 ? event.currentTarget.getBoundingClientRect() : null
                       setSelected(virtual.index)
-                      setMenu({ item, x: (anchor?.left ?? event.clientX) - bounds.left,
-                        y: (anchor?.bottom ?? event.clientY) - bounds.top })
+                      setMenu({ item, x: event.clientX, y: event.clientY })
                     }}
                     onPaste={(event) => {
                       setSelected(virtual.index)
@@ -760,32 +809,6 @@ export function App() {
             </div>
           </div>
           {scrolled && <button className="back-start" onClick={() => railRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' })}>Back to start</button>}
-          {menu && <div ref={menuRef} className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-            {selection.size > 1 && selection.has(menu.item.id) && <>
-              <button role="menuitem" onClick={() => { copySelection(); setMenu(null) }}>Copy selected ({selection.size})</button>
-              <button role="menuitem" onClick={() => { window.whelf.pinItems([...selection], true).catch(reportError); setMenu(null) }}>Pin selected</button>
-              <button role="menuitem" onClick={() => { removeItems([...selection]); setMenu(null) }}>Delete selected</button>
-              <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}>Unselect all</button>
-            </>}
-            <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>
-            <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
-            <button role="menuitem" onClick={() => { pin(menu.item); setMenu(null) }}><Pin size={15} />{menu.item.isPinned ? 'Unpin' : 'Pin'}</button>
-            {(menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && <>
-              <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
-              <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
-            </>}
-            <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>
-            {menu.item.type === 'image' && menu.item.assetCount > 1 && <button role="menuitem" onClick={() => { setStackId(menu.item.id); setMenu(null) }}>Open stack</button>}
-            {menu.item.type === 'file' && menu.item.assetCount > 1 &&
-              <button role="menuitem" onClick={() => { setGroupId(menu.item.id); setMenu(null) }}>Open group</button>}
-            <button role="menuitem" className="destructive" onClick={() => { removeItems([menu.item.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
-          </div>}
-          {comment && <form className="comment-popover" style={{ left: comment.x, top: comment.y }} onSubmit={(event) => { event.preventDefault(); saveComment() }}>
-            <label>Comment <input ref={commentRef} maxLength={200} value={comment.value}
-              onMouseDown={focusInput} onChange={(event) => setComment({ ...comment, value: event.target.value })} /></label>
-            <span>{comment.value.length}/200</span><button type="submit">Save</button>
-            <button type="button" onClick={() => setComment(null)}>Cancel</button>
-          </form>}
           {stackId !== null && <StackPanel itemId={stackId} version={version} onClose={closeStack}
             onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} image${count === 1 ? '' : 's'}.` })} />}
@@ -797,6 +820,38 @@ export function App() {
         </div>
       </section>
     </div>
+    {menu && <div ref={menuRef} className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}
+      onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
+      onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}>
+      {selection.size > 1 && selection.has(menu.item.id) && <>
+        <button role="menuitem" onClick={() => { copySelection(); setMenu(null) }}><Clipboard size={15} />Copy selected ({selection.size})</button>
+        <button role="menuitem" className="destructive" onClick={() => { removeItems([...selection]); setMenu(null) }}><Trash2 size={15} />Delete selected</button>
+        <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}><X size={15} />Unselect all</button>
+      </>}
+      <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>
+      <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
+      {(menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && <>
+        <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
+        <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
+      </>}
+      <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>
+      {menu.item.type === 'image' && menu.item.assetCount > 1 && <button role="menuitem" onClick={() => { setStackId(menu.item.id); setMenu(null) }}><Image size={15} />Open stack</button>}
+      {menu.item.type === 'file' && menu.item.assetCount > 1 &&
+        <button role="menuitem" onClick={() => { setGroupId(menu.item.id); setMenu(null) }}><File size={15} />Open group</button>}
+      <button role="menuitem" className="destructive" onClick={() => { removeItems([menu.item.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
+    </div>}
+    {comment && <form ref={commentPopoverRef} className="comment-popover" style={{ left: comment.x, top: comment.y }}
+      onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
+      onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}
+      onSubmit={(event) => { event.preventDefault(); saveComment() }}>
+      <label>Note <input ref={commentRef} maxLength={200} value={comment.value}
+        onMouseDown={focusInput} onChange={(event) => setComment({ ...comment, value: event.target.value })} /></label>
+      <div className="comment-help"><span>Search finds it by these words.</span><span>{comment.value.length}/200</span></div>
+      <div className="comment-actions">
+        <button type="button" onClick={() => setComment(null)}>Cancel</button>
+        <button type="submit">Save</button>
+      </div>
+    </form>}
     {previewId !== null && <Suspense fallback={<div className="preview" role="status">Loading preview…</div>}>
       <Preview key={`${previewId}:${previewKey}`} itemId={previewId}
         preferences={settingsInfo?.preferences ?? null}

@@ -1,0 +1,19 @@
+import { File, FileArchive, FileCode, FileSpreadsheet, FileText, Folder } from 'lucide-react'
+import { describe, expect, it } from 'vitest'
+import { fileIcon } from './file-icon'
+
+describe('file icons', () => {
+  it('uses icons for common file types regardless of extension case', () => {
+    expect(fileIcon('report.PDF', 1)).toBe(FileText)
+    expect(fileIcon('data.xlsx', 1)).toBe(FileSpreadsheet)
+    expect(fileIcon('archive.tar.gz', 1)).toBe(FileArchive)
+    expect(fileIcon('script.ts', 1)).toBe(FileCode)
+  })
+
+  it('uses a folder for groups and a generic file for unknown types', () => {
+    expect(fileIcon('report.pdf', 2)).toBe(Folder)
+    expect(fileIcon('unknown.custom', 1)).toBe(File)
+    expect(fileIcon('README', 1)).toBe(File)
+    expect(fileIcon(null, 1)).toBe(File)
+  })
+})
