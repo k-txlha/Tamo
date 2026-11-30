@@ -109,6 +109,8 @@ export class ItemsRepository {
         (SELECT group_concat(id, ',') FROM
           (SELECT id FROM item_assets a WHERE a.item_id = i.id AND a.thumb_path IS NOT NULL ORDER BY position, id LIMIT 3)
         ) AS thumbnailAssetIds,
+        EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = i.id
+          AND (a.storage = 'linked' OR a.original_path IS NOT NULL)) AS hasOrigin,
         (SELECT width FROM item_assets a WHERE a.item_id = i.id ORDER BY position, id LIMIT 1) AS width,
         (SELECT height FROM item_assets a WHERE a.item_id = i.id ORDER BY position, id LIMIT 1) AS height,
         (SELECT size_bytes FROM item_assets a WHERE a.item_id = i.id ORDER BY position, id LIMIT 1) AS sizeBytes,
@@ -116,11 +118,11 @@ export class ItemsRepository {
           ELSE (SELECT storage FROM item_assets a WHERE a.item_id = i.id ORDER BY position, id LIMIT 1) END AS storage
       FROM ${from} WHERE ${where}
       ORDER BY ${order} LIMIT @limit OFFSET @offset
-    `).all({ ...params, limit, offset }) as Array<Omit<ItemCard, 'isPinned' | 'thumbnailAssetIds'> & {
-      isPinned: number; thumbnailAssetIds: string | null
+    `).all({ ...params, limit, offset }) as Array<Omit<ItemCard,     'isPinned' | 'thumbnailAssetIds' | 'hasOrigin'> & {
+          isPinned: number; hasOrigin: number; thumbnailAssetIds: string | null
     }>
     return { total: total.total, items: rows.map((row) => ({
-      ...row, isPinned: row.isPinned === 1,
+      ...row, isPinned: row.isPinned === 1, hasOrigin: Boolean(row.hasOrigin),
       thumbnailAssetIds: row.thumbnailAssetIds ? row.thumbnailAssetIds.split(',').map(Number) : []
     })) }
   }

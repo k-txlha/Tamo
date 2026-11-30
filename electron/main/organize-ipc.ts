@@ -108,7 +108,8 @@ export function registerOrganizeIpc(
     return {
       id: item.id, title: item.title, comment: item.comment, isPinned: !!item.is_pinned,
       assets: item.assets.map((asset) => ({
-        id: asset.id, name: asset.original_name, caption: asset.caption, hasThumbnail: !!asset.thumb_path
+        id: asset.id, name: asset.original_name, caption: asset.caption, hasThumbnail: !!asset.thumb_path,
+        hasOrigin: asset.storage === 'linked' || !!asset.original_path
       }))
     }
   }

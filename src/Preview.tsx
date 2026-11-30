@@ -189,10 +189,10 @@ export function Preview({ itemId, initialAssetId, initialEditing = false, prefer
       {item.type === 'file' && asset && <>
         {icon && <img className="file-preview-icon" src={icon} alt="" />}
         <strong>{asset.original_name}</strong><span>{asset.size_bytes} bytes</span>
-        <span className="file-path">{asset.path}</span>
+        {(asset.storage === 'linked' || asset.original_path) && <span className="file-path">{asset.storage === 'linked' ? asset.path : asset.original_path}</span>}
         <div className="preview-actions">
           <button onClick={() => window.whelf.openPreviewFile(asset.id).catch(onError)}>Open</button>
-          <button onClick={() => window.whelf.showPreviewFile(asset.id).catch(onError)}>Show in folder</button>
+          {(asset.storage === 'linked' || asset.original_path) && <button onClick={() => window.whelf.showPreviewFile(asset.id).catch(onError)}>Show in folder</button>}
         </div>
       </>}
       {item.type === 'file' && item.assets && item.assets.length > 1 && <div className="preview-actions">

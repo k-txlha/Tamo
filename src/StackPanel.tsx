@@ -188,8 +188,8 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAsset(itemId, menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy</button>
       <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.openPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><ExternalLink size={15} />Open</button>
       <button role="menuitem" disabled={busy} onClick={() => { setComment({ asset: menu.asset, value: menu.asset.caption ?? '' }); setMenu(null) }}><MessageSquare size={15} />{menu.asset.caption ? 'Edit comment' : 'Add comment'}</button>
-      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.showPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
-      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAssetPath(menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
+      {menu.asset.hasOrigin && <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.showPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>}
+      {menu.asset.hasOrigin && <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAssetPath(menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy path</button>}
       {kind === 'image' && <button role="menuitem" disabled={busy} onClick={() => { onPreview(menu.asset.id); setMenu(null) }}><Expand size={15} />Preview</button>}
       <button role="menuitem" disabled={busy} onClick={() => { moveOut([menu.asset.id]); setMenu(null) }}><FileOutput size={15} />Move out</button>
       <button role="menuitem" className="destructive" disabled={busy} onClick={() => { remove([menu.asset.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>

@@ -23,6 +23,7 @@ export interface ItemCard {
   filename: string | null
   thumbnailAssetId: number | null
   thumbnailAssetIds: number[]
+  hasOrigin: boolean
   width: number | null
   height: number | null
   sizeBytes: number | null
@@ -39,6 +40,7 @@ export interface StackAsset {
   name: string
   caption: string | null
   hasThumbnail: boolean
+  hasOrigin: boolean
 }
 
 export interface StackDetails {

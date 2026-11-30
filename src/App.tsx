@@ -880,8 +880,8 @@ export function App() {
         }}><ExternalLink size={15} />Open</button>}
       <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
       {(menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && <>
-        <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>
-        <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>
+        {menu.item.hasOrigin && <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>}
+        {menu.item.hasOrigin && <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>}
       </>}
       {menu.item.type !== 'file' && menu.item.type !== 'color' &&
         <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>}

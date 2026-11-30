@@ -59,14 +59,6 @@ export function registerPreviewIpc(
     if (!path) throw new Error('Original file location is unavailable')
     return path
   }
-  const singleItemPath = (value: unknown): string => {
-    if (!validId(value)) throw new Error('Invalid item id')
-    const item = items.get(value)
-    if (!item || (item.type !== 'file' && item.type !== 'image') || item.assets?.length !== 1) {
-      throw new Error('This item does not contain a single file')
-    }
-    return item.assets[0]!.path
-  }
   ipcMain.handle('preview:visible', (event, visible: unknown) => {
     validate(event)
     if (typeof visible !== 'boolean') throw new Error('Invalid preview state')
@@ -205,13 +197,18 @@ export function registerPreviewIpc(
   })
   ipcMain.handle('preview:copy-item-path', async (event, value: unknown) => {
     validate(event)
-    const path = singleItemPath(value)
+    if (!validId(value)) throw new Error('Invalid item id')
+    const item = items.get(value)
+    if (!item || (item.type !== 'file' && item.type !== 'image') || item.assets?.length !== 1) {
+      throw new Error('This item does not contain a single file')
+    }
+    const path = originalPath(item.assets[0]!)
     capture.suppress(`text:${sha256(Buffer.from(normalizedText(path), 'utf8'))}`)
     await writeText(path)
   })
   ipcMain.handle('preview:copy-asset-path', async (event, value: unknown) => {
     validate(event)
-    const path = assetPath(value)
+    const path = originalPath(assetForOpen(value))
     capture.suppress(`text:${sha256(Buffer.from(normalizedText(path), 'utf8'))}`)
     await writeText(path)
   })
