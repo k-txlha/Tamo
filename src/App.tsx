@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Braces, Check, Clipboard, Expand, ExternalLink, File, FolderOpen, Image, Link, MessageSquare, Palette, Pencil, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
+import { Braces, Check, Clipboard, Expand, ExternalLink, File, FileOutput, FolderOpen, Image, Link, MessageSquare, Palette, Pencil, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
 import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
 import { colorValues } from './preview-utils'
+import { cardPrimaryAction } from './card-actions'
 import { selectionMergeMode } from './selection-actions'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
@@ -88,6 +89,7 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
   action?: 'copy' | 'paste'
 }) {
   const label = item.type === 'url' ? 'Link' : item.type[0]!.toUpperCase() + item.type.slice(1)
+  const primaryAction = cardPrimaryAction(item)
   const fileName = item.title || item.filename || 'File'
   const fileType = item.type === 'file' ? fileTypeLabel(item.filename, item.assetCount) : null
   const showFileType = item.assetCount <= 1 || fileType !== fileName
@@ -113,7 +115,8 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
         ? event.clientY > bounds.top + bounds.height / 2
         : event.clientX > bounds.left + bounds.width / 2)
     }}>
-    <button className="card-main" disabled={disabled} onClick={onPaste} aria-label={`${action === 'copy' ? 'Copy' : 'Paste'} ${item.title || item.filename || label}`}>
+    <button className="card-main" disabled={disabled} onClick={onPaste}
+      aria-label={`${primaryAction === 'open-group' ? 'Open group' : action === 'copy' ? 'Copy' : 'Paste'} ${item.title || item.filename || label}`}>
       <CardContent item={item} />
       {item.type === 'file'
         ? <div className="file-footer">
@@ -202,6 +205,31 @@ export function App() {
   const refresh = useCallback(() => setVersion((value) => value + 1), [])
   const closeStack = useCallback(() => setStackId(null), [])
   const closeGroup = useCallback(() => setGroupId(null), [])
+  const openGroup = useCallback((item: ItemCard) => {
+    if (cardPrimaryAction(item) !== 'open-group') return
+    setMenu(null)
+    if (item.type === 'image') {
+      setGroupId(null)
+      setStackId(item.id)
+    } else if (item.type === 'file') {
+      setStackId(null)
+      setGroupId(item.id)
+    }
+  }, [])
+  const ungroupItem = useCallback((item: ItemCard) => {
+    if (item.type !== 'image' && item.type !== 'file') return
+    setMenu(null)
+    const work = async (): Promise<void> => {
+      const group = item.type === 'image'
+        ? await window.whelf.getStack(item.id)
+        : await window.whelf.getFileGroup(item.id)
+      if (!group || group.assets.length < 2) throw new Error('Group no longer exists')
+      const assetIds = group.assets.map((asset) => asset.id)
+      if (item.type === 'image') await window.whelf.splitStack(item.id, assetIds)
+      else await window.whelf.splitFileGroup(item.id, assetIds)
+    }
+    void work().catch(reportError)
+  }, [reportError])
   const closePreview = useCallback(() => {
     setPreviewId(null)
     window.whelf.setPreviewVisible(false).catch(reportError)
@@ -522,7 +550,7 @@ export function App() {
   const mergeSelection = useCallback(() => {
     if (!mergeMode) return
     const ids = [...selection]
-    const action = mergeMode === 'stack'
+    const action = mergeMode === 'image-group'
       ? window.whelf.mergeStack(ids)
       : window.whelf.mergeFileItems(ids[0]!, ids.slice(1))
     action.then(() => {
@@ -706,7 +734,9 @@ export function App() {
       }
       if (event.key === 'Enter' && canUseItems && itemsRef.current[selected]) {
         event.preventDefault()
-        paste(itemsRef.current[selected]!, event.shiftKey)
+        const item = itemsRef.current[selected]!
+        if (cardPrimaryAction(item) === 'open-group') openGroup(item)
+        else paste(item, event.shiftKey)
         return
       }
       if (input && event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -731,7 +761,7 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [canUseItems, comment, copy, copySelection, debouncedSearch, menu, paste, pin, removeItems, reportError,
-    search, selected, selection, showComment, side, stackId, groupId, previewId, openPreview, type, virtualizer, settingsOpen])
+    search, selected, selection, showComment, side, stackId, groupId, previewId, openPreview, openGroup, type, virtualizer, settingsOpen])
 
   return <main className={`surface position-${status.position}`}>
     {status.state === 'indicator' && <div className="copy-indicator" aria-hidden="true"><Check size={14} /></div>}
@@ -796,10 +826,10 @@ export function App() {
                 {type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear'}</button>
               : <div className="selection-toolbar" role="group" aria-label="Selected item actions">
                 <span aria-live="polite">{selection.size} selected</span>
-                {mergeMode && <button title={mergeMode === 'stack' ? 'Create image stack' : 'Create file group'}
-                  aria-label={mergeMode === 'stack' ? 'Merge selected into image stack' : 'Merge selected into file group'}
+                {mergeMode && <button title={mergeMode === 'image-group' ? 'Create image group' : 'Create file group'}
+                  aria-label={mergeMode === 'image-group' ? 'Merge selected into image group' : 'Merge selected into file group'}
                   onClick={mergeSelection}>
-                  {mergeMode === 'stack' ? <Image size={14} aria-hidden="true" /> : <File size={14} aria-hidden="true" />}
+                  {mergeMode === 'image-group' ? <Image size={14} aria-hidden="true" /> : <File size={14} aria-hidden="true" />}
                   Merge
                 </button>}
                 <button className="destructive" title="Delete selected items" aria-label="Delete selected items"
@@ -852,7 +882,8 @@ export function App() {
                       else if (event.ctrlKey || selection.size) toggleSelection(item.id)
                       else {
                         setAnchorId(item.id)
-                        if (settingsInfo?.preferences.clickAction === 'copy') copy(item)
+                        if (cardPrimaryAction(item) === 'open-group') openGroup(item)
+                        else if (settingsInfo?.preferences.clickAction === 'copy') copy(item)
                         else paste(item)
                       }
                     }} /> : <div className="loading">Loading…</div>}
@@ -883,7 +914,8 @@ export function App() {
         <button role="menuitem" className="destructive" onClick={() => { removeItems([...selection]); setMenu(null) }}><Trash2 size={15} />Delete selected</button>
         <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}><X size={15} />Unselect all</button>
       </>}
-      <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>
+      {cardPrimaryAction(menu.item) !== 'open-group' &&
+        <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>}
       {menu.item.type === 'text' && <button role="menuitem" onClick={() => openEditor(menu.item.id)}><Pencil size={15} />Edit</button>}
       {menu.item.type === 'color' && <button role="menuitem" onClick={() => {
         const id = menu.item.id
@@ -920,9 +952,13 @@ export function App() {
       </>}
       {menu.item.type !== 'file' && menu.item.type !== 'color' &&
         <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>}
-      {menu.item.type === 'image' && menu.item.assetCount > 1 && <button role="menuitem" onClick={() => { setStackId(menu.item.id); setMenu(null) }}><Image size={15} />Open stack</button>}
-      {menu.item.type === 'file' && menu.item.assetCount > 1 &&
-        <button role="menuitem" onClick={() => { setGroupId(menu.item.id); setMenu(null) }}><File size={15} />Open group</button>}
+      {cardPrimaryAction(menu.item) === 'open-group' &&
+        <>
+          <button role="menuitem" onClick={() => openGroup(menu.item)}>
+            {menu.item.type === 'image' ? <Image size={15} /> : <File size={15} />}Open group
+          </button>
+          <button role="menuitem" onClick={() => ungroupItem(menu.item)}><FileOutput size={15} />Ungroup</button>
+        </>}
       <button role="menuitem" className="destructive" onClick={() => { removeItems([menu.item.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
     </div>}
     {comment && <form ref={commentPopoverRef} className="comment-popover" style={{ left: comment.x, top: comment.y }}

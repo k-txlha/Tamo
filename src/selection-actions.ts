@@ -1,6 +1,6 @@
 import type { ItemType } from '../shared/types'
 
-export type SelectionMergeMode = 'stack' | 'group'
+export type SelectionMergeMode = 'image-group' | 'file-group'
 
 export function selectionMergeMode(
   category: ItemType | null,
@@ -8,10 +8,10 @@ export function selectionMergeMode(
   selectedTypes: ItemType[]
 ): SelectionMergeMode | null {
   if (selectedCount < 2) return null
-  if (category === 'image') return 'stack'
-  if (category === 'file') return 'group'
+  if (category === 'image') return 'image-group'
+  if (category === 'file') return 'file-group'
   if (category !== null || selectedTypes.length !== selectedCount) return null
-  if (selectedTypes.every((type) => type === 'image')) return 'stack'
-  if (selectedTypes.every((type) => type === 'image' || type === 'file')) return 'group'
+  if (selectedTypes.every((type) => type === 'image')) return 'image-group'
+  if (selectedTypes.every((type) => type === 'image' || type === 'file')) return 'file-group'
   return null
 }

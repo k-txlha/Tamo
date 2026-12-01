@@ -118,8 +118,8 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
     }).catch(onError).finally(() => setBusy(false))
   }
   const dragIds = (assetId: number): number[] => selected.has(assetId) ? [...selected] : [assetId]
-  const heading = kind === 'image' ? stack?.comment?.trim() || 'Image stack' : 'File group'
-  return <section ref={panel} className="stack-panel" aria-label={kind === 'image' ? 'Image stack' : 'File group'}
+  const heading = kind === 'image' ? stack?.comment?.trim() || 'Image group' : 'File group'
+  return <section ref={panel} className="stack-panel" aria-label={kind === 'image' ? 'Image group' : 'File group'}
     onKeyDown={(event) => {
       if (event.key !== 'Escape') return
       if (comment) { event.stopPropagation(); setComment(null) }
@@ -134,7 +134,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
         <button className="stack-action" disabled={busy} onClick={() => remove([...selected])}
           aria-label="Delete selected" title="Delete selected"><Trash2 size={16} /></button>
       </>}
-      <button className="stack-close" onClick={onClose} aria-label="Close stack" title="Close"><X size={16} /></button>
+      <button className="stack-close" onClick={onClose} aria-label="Close group" title="Close"><X size={16} /></button>
     </header>
     {message && <span className="stack-status" role="status">{message}</span>}
     <div className="stack-scroll" ref={scroll}>
