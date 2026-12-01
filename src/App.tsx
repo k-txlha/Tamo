@@ -89,7 +89,12 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
   onReorder: (source: number, after: boolean) => void
   action?: 'copy' | 'paste'
 }) {
-  const label = item.type === 'url' ? 'Link' : item.type[0]!.toUpperCase() + item.type.slice(1)
+  const label = item.type === 'url'
+    ? 'Link'
+    : item.type === 'color'
+      ? 'Color Code'
+      : item.type[0]!.toUpperCase() + item.type.slice(1)
+  const footerDetail = item.type === 'color' ? '' : item.comment || item.title || item.language
   const primaryAction = cardPrimaryAction(item)
   const fileName = item.title || item.filename || 'File'
   const fileType = item.type === 'file' ? fileTypeLabel(item.filename, item.assetCount) : null
@@ -124,7 +129,13 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
           {(showFileType || item.comment) && <div className="file-meta">{showFileType && <span className="type-file">{fileType}</span>}{item.comment && <span className="file-comment" title={item.comment}>{item.comment}</span>}</div>}
           <div className="file-name-row"><strong title={fileName}>{fileName}</strong><time>{relativeTime(item.lastUsedAt)}</time></div>
         </div>
-        : <div className="card-footer"><span className={`type-label type-${item.type}`}>{item.type === 'url' ? item.comment : item.comment || item.title || item.language || label}</span><time>{relativeTime(item.lastUsedAt)}</time></div>}
+        : <div className="file-footer category-footer">
+          <div className="file-meta"><span className={`type-label type-${item.type}`}>{label}</span></div>
+          <div className="file-name-row">
+            <strong title={footerDetail || undefined}>{footerDetail}</strong>
+            <time>{relativeTime(item.lastUsedAt)}</time>
+          </div>
+        </div>}
     </button>
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
       aria-pressed={checked} title="Select for multi-item drag; Alt-drag to combine" onClick={onSelect}>{checked && <Check size={12} />}</button>
