@@ -2,8 +2,8 @@ import type { DockPosition } from '../../shared/types'
 
 export function dockBounds(position: DockPosition, workArea: Electron.Rectangle, preview = false): Electron.Rectangle {
   const top = position === 'top'
-  const width = Math.min(top ? 1020 : preview ? 1100 : 860, workArea.width)
-  const height = Math.min(top ? 700 : 660, workArea.height)
+  const width = Math.min(top ? 1020 : preview ? 1100 : 340, workArea.width)
+  const height = Math.min(top ? (preview ? 700 : 248) : 660, workArea.height)
   return {
     width,
     height,
