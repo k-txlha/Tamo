@@ -76,9 +76,9 @@ export function ContextMenuPopup() {
     {error
       ? <div role="alert" className="context-menu context-menu-popup">{error}</div>
       : <div className="context-menu context-menu-popup" role="menu" aria-label="Item options">
-        {options.map((option, index) => {
+        {options.map((option) => {
           const Icon = icons[option.icon]
-          return <button key={option.id} role="menuitem" autoFocus={index === 0} disabled={option.disabled}
+          return <button key={option.id} role="menuitem" disabled={option.disabled}
             className={option.destructive ? 'destructive' : ''}
             onClick={() => window.contextMenu.select(option.id).catch((reason: unknown) => {
               setError(reason instanceof Error ? reason.message : 'Could not run menu action')

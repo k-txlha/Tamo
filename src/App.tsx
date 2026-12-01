@@ -540,7 +540,7 @@ export function App() {
       ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1)) {
       add('open', 'Open', 'external-link')
     }
-    add('comment', menu.item.comment ? 'Edit comment' : 'Add comment', 'message')
+    add('comment', menu.item.comment ? 'Edit label' : 'Add label', 'message')
     if ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && menu.item.hasOrigin) {
       add('show-folder', 'Show in folder', 'folder-open')
       add('copy-path', 'Copy path', 'clipboard')

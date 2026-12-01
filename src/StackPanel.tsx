@@ -112,7 +112,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
     }
     add('copy', 'Copy', 'clipboard')
     add('open', 'Open', 'external-link')
-    add('comment', menu.asset.caption ? 'Edit comment' : 'Add comment', 'message')
+    add('comment', menu.asset.caption ? 'Edit label' : 'Add label', 'message')
     if (menu.asset.hasOrigin) {
       add('show-folder', 'Show in folder', 'folder-open')
       add('copy-path', 'Copy path', 'clipboard')
