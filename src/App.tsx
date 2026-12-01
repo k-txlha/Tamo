@@ -7,6 +7,7 @@ import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
 import { colorValues } from './preview-utils'
+import { selectionMergeMode } from './selection-actions'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
@@ -192,6 +193,8 @@ export function App() {
   const overlayWasOpen = useRef(false)
   const side = status.position !== 'top'
   const canUseItems = search === debouncedSearch && !loading
+  const mergeMode = selectionMergeMode(type, selection.size,
+    items.filter((item) => selection.has(item.id)).map((item) => item.type))
 
   const reportError = useCallback((reason: unknown) => {
     setError(reason instanceof Error ? reason.message : 'Something went wrong')
@@ -516,6 +519,17 @@ export function App() {
       setTimeout(() => setCopied(false), 1200)
     }).catch(reportError)
   }, [selection, reportError])
+  const mergeSelection = useCallback(() => {
+    if (!mergeMode) return
+    const ids = [...selection]
+    const action = mergeMode === 'stack'
+      ? window.whelf.mergeStack(ids)
+      : window.whelf.mergeFileItems(ids[0]!, ids.slice(1))
+    action.then(() => {
+      setSelection(new Set())
+      setAnchorId(null)
+    }).catch(reportError)
+  }, [mergeMode, selection, reportError])
   const startNativeDrag = useCallback((token: string) => {
     if (nativeDragTimer.current) clearTimeout(nativeDragTimer.current)
     const sequence = ++nativeDragSequence.current
@@ -756,7 +770,13 @@ export function App() {
             <div className="categories" ref={categoriesRef} role="tablist" aria-label="Item categories">
               {categories.map(({ type: category, label, icon: Icon }) =>
                 <button key={label} role="tab" aria-selected={type === category} title={label} aria-label={label}
-                  className={type === category ? 'active' : ''} onClick={() => setType(category)}>
+                  className={type === category ? 'active' : ''} onClick={() => {
+                    if (type !== category) {
+                      setSelection(new Set())
+                      setAnchorId(null)
+                      setType(category)
+                    }
+                  }}>
                   <Icon size={16} />{category === null && <span>All</span>}</button>)}
             </div>
             <div className="search-wrap"><Search size={16} aria-hidden="true" /><input ref={searchRef} value={search}
@@ -769,9 +789,24 @@ export function App() {
               {!search && <kbd className="search-shortcut">Ctrl F</kbd>}
             </div>
             <span className="count" title="Items in this view">{total}</span>
-            <button className="clear-action" title={type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear all'}
-              onClick={clearItems}><Trash2 size={14} aria-hidden="true" />
-              {type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear'}</button>
+            {selection.size === 0
+              ? <button className="clear-action"
+                title={type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear all'}
+                onClick={clearItems}><Trash2 size={14} aria-hidden="true" />
+                {type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear'}</button>
+              : <div className="selection-toolbar" role="group" aria-label="Selected item actions">
+                <span aria-live="polite">{selection.size} selected</span>
+                {mergeMode && <button title={mergeMode === 'stack' ? 'Create image stack' : 'Create file group'}
+                  aria-label={mergeMode === 'stack' ? 'Merge selected into image stack' : 'Merge selected into file group'}
+                  onClick={mergeSelection}>
+                  {mergeMode === 'stack' ? <Image size={14} aria-hidden="true" /> : <File size={14} aria-hidden="true" />}
+                  Merge
+                </button>}
+                <button className="destructive" title="Delete selected items" aria-label="Delete selected items"
+                  onClick={() => removeItems([...selection])}><Trash2 size={14} aria-hidden="true" />Delete</button>
+                <button title="Clear selection" aria-label="Clear selection"
+                  onClick={() => { setSelection(new Set()); setAnchorId(null) }}><X size={14} aria-hidden="true" /></button>
+              </div>}
             <button className="upload" title="Upload files" aria-label="Upload files" onClick={() => {
               window.whelf.uploadFiles().catch(reportError).finally(() => setProgress(null))
             }}><Plus size={18} /></button>
