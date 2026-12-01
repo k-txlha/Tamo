@@ -21,8 +21,18 @@ export interface ContextMenuRequest {
   accent: string | null
 }
 
+export interface LabelPopupRequest {
+  title: 'Add Label' | 'Edit Label'
+  value: string
+  screenX: number
+  screenY: number
+  theme: Theme
+  accent: string | null
+}
+
 export interface ContextMenuApi {
   select: (id: string) => Promise<void>
+  submitLabel: (value: string) => Promise<void>
   dismiss: () => Promise<void>
 }
 
@@ -55,6 +65,7 @@ export interface WhelfApi {
   importBackup: () => Promise<{ imported: number; conflicts: number; skippedCode: number } | null>
   hideDock: () => Promise<void>
   showContextMenu: (request: ContextMenuRequest) => Promise<string | null>
+  showLabelPopup: (request: LabelPopupRequest) => Promise<string | null>
   closeContextMenu: () => Promise<void>
   copyItem: (id: number) => Promise<boolean>
   copyAsset: (itemId: number, assetId: number) => Promise<void>

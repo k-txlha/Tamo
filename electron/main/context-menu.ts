@@ -1,6 +1,6 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
-import type { ContextMenuIcon, ContextMenuOption, ContextMenuRequest } from '../../shared/ipc'
+import type { ContextMenuIcon, ContextMenuOption, ContextMenuRequest, LabelPopupRequest } from '../../shared/ipc'
 import type { Theme } from '../../shared/settings'
 
 const icons = new Set<ContextMenuIcon>([
@@ -9,11 +9,16 @@ const icons = new Set<ContextMenuIcon>([
 ])
 const themes = new Set<Theme>(['pitch-black', 'dark', 'light'])
 
-interface ActiveMenu {
+interface ActivePopup {
   window: BrowserWindow
+  kind: 'menu' | 'label'
   optionIds: Set<string>
   resolve: (value: string | null) => void
 }
+
+type PopupRequest =
+  | { kind: 'menu'; request: ContextMenuRequest }
+  | { kind: 'label'; request: LabelPopupRequest }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object'
@@ -56,6 +61,24 @@ function parseRequest(value: unknown): ContextMenuRequest {
   }
 }
 
+function parseLabelRequest(value: unknown): LabelPopupRequest {
+  if (!isRecord(value) || (value.title !== 'Add Label' && value.title !== 'Edit Label') ||
+    typeof value.value !== 'string' || value.value.length > 200 ||
+    !Number.isFinite(value.screenX) || !Number.isFinite(value.screenY) ||
+    typeof value.theme !== 'string' || !themes.has(value.theme as Theme) ||
+    (value.accent !== null && (typeof value.accent !== 'string' || value.accent.length > 64))) {
+    throw new Error('Invalid label popup request')
+  }
+  return {
+    title: value.title,
+    value: value.value,
+    screenX: value.screenX as number,
+    screenY: value.screenY as number,
+    theme: value.theme as Theme,
+    accent: value.accent as string | null
+  }
+}
+
 function validateOwner(event: IpcMainInvokeEvent, owner: BrowserWindow): void {
   if (event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) {
     throw new Error('Invalid context menu sender')
@@ -66,7 +89,7 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
   isOpen: () => boolean
   close: () => void
 } {
-  let active: ActiveMenu | null = null
+  let active: ActivePopup | null = null
   const finish = (selection: string | null): void => {
     const current = active
     if (!current) return
@@ -77,18 +100,18 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
   const preload = join(import.meta.dirname, '../preload/context-menu.cjs')
   const renderer = join(import.meta.dirname, '../renderer/index.html')
 
-  ipcMain.handle('context-menu:show', (event, value: unknown) => {
-    validateOwner(event, owner)
-    const request = parseRequest(value)
+  const openPopup = ({ kind, request }: PopupRequest): Promise<string | null> => {
     if (active) finish(null)
 
     const display = screen.getDisplayNearestPoint({ x: request.screenX, y: request.screenY })
-    const width = 256
-    const height = Math.min(420, request.options.length * 38 + 16)
+    const width = kind === 'menu' ? 256 : 360
+    const height = kind === 'menu'
+      ? Math.min(420, request.options.length * 38 + 16)
+      : 208
     const area = display.workArea
     const x = Math.max(area.x, Math.min(request.screenX, area.x + area.width - width))
     const y = Math.max(area.y, Math.min(request.screenY, area.y + area.height - height))
-    const menuWindow = new BrowserWindow({
+    const popupWindow = new BrowserWindow({
       x,
       y,
       width,
@@ -113,52 +136,75 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
         backgroundThrottling: false
       }
     })
-    menuWindow.setAlwaysOnTop(true, 'screen-saver')
-    menuWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    menuWindow.webContents.on('will-navigate', (navigationEvent) => navigationEvent.preventDefault())
+    popupWindow.setAlwaysOnTop(true, 'screen-saver')
+    popupWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    popupWindow.webContents.on('will-navigate', (navigationEvent) => navigationEvent.preventDefault())
 
-    const urlOptions = {
-      'context-menu': '',
-      items: JSON.stringify(request.options),
-      theme: request.theme,
-      accent: request.accent ?? ''
-    }
+    const urlOptions: Record<string, string> = kind === 'menu'
+      ? {
+          'context-menu': '',
+          items: JSON.stringify(request.options),
+          theme: request.theme,
+          accent: request.accent ?? ''
+        }
+      : {
+          'label-popup': '',
+          title: request.title,
+          value: request.value,
+          theme: request.theme,
+          accent: request.accent ?? ''
+        }
+    const optionIds = kind === 'menu'
+      ? new Set(request.options.filter((option) => !option.disabled).map((option) => option.id))
+      : new Set<string>()
 
     return new Promise<string | null>((resolve, reject) => {
       active = {
-        window: menuWindow,
-        optionIds: new Set(request.options.filter((option) => !option.disabled).map((option) => option.id)),
+        window: popupWindow,
+        kind,
+        optionIds,
         resolve
       }
-      menuWindow.on('blur', () => {
-        if (active?.window !== menuWindow) return
+      popupWindow.on('blur', () => {
+        if (active?.window !== popupWindow) return
         finish(null)
         setTimeout(onPopupBlur, 50)
       })
-      menuWindow.on('closed', () => finish(null))
+      popupWindow.on('closed', () => finish(null))
       const load = import.meta.env.DEV
         ? Promise.resolve().then(() => {
             const url = new URL(process.env.ELECTRON_RENDERER_URL!)
             for (const [key, entry] of Object.entries(urlOptions)) url.searchParams.set(key, entry)
-            return menuWindow.loadURL(url.toString())
+            return popupWindow.loadURL(url.toString())
           })
-        : menuWindow.loadFile(renderer, { query: urlOptions })
+        : popupWindow.loadFile(renderer, { query: urlOptions })
       void load.then(() => {
-        if (active?.window !== menuWindow) return
-        menuWindow.show()
-        menuWindow.focus()
+        if (active?.window !== popupWindow) return
+        popupWindow.show()
+        popupWindow.focus()
       }).catch((error: unknown) => {
-        if (active?.window === menuWindow) active = null
-        menuWindow.removeAllListeners('blur')
-        menuWindow.removeAllListeners('closed')
-        if (!menuWindow.isDestroyed()) menuWindow.destroy()
+        if (active?.window === popupWindow) active = null
+        popupWindow.removeAllListeners('blur')
+        popupWindow.removeAllListeners('closed')
+        if (!popupWindow.isDestroyed()) popupWindow.destroy()
         reject(error)
       })
     })
+  }
+
+  ipcMain.handle('context-menu:show', (event, value: unknown) => {
+    validateOwner(event, owner)
+    return openPopup({ kind: 'menu', request: parseRequest(value) })
+  })
+
+  ipcMain.handle('label-popup:show', (event, value: unknown) => {
+    validateOwner(event, owner)
+    return openPopup({ kind: 'label', request: parseLabelRequest(value) })
   })
 
   ipcMain.handle('context-menu:select', (event, id: unknown) => {
-    if (!active || event.sender !== active.window.webContents || event.senderFrame !== active.window.webContents.mainFrame) {
+    if (!active || active.kind !== 'menu' || event.sender !== active.window.webContents ||
+      event.senderFrame !== active.window.webContents.mainFrame) {
       throw new Error('Invalid context menu sender')
     }
     if (typeof id !== 'string' || !active.optionIds.has(id)) throw new Error('Invalid context menu action')
@@ -166,6 +212,20 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
     setTimeout(() => {
       if (active !== selectedMenu) return
       finish(id)
+      if (!owner.isDestroyed()) owner.focus()
+    }, 0)
+  })
+
+  ipcMain.handle('label-popup:submit', (event, value: unknown) => {
+    if (!active || active.kind !== 'label' || event.sender !== active.window.webContents ||
+      event.senderFrame !== active.window.webContents.mainFrame) {
+      throw new Error('Invalid label popup sender')
+    }
+    if (typeof value !== 'string' || value.length > 200) throw new Error('Invalid label value')
+    const submittedPopup = active
+    setTimeout(() => {
+      if (active !== submittedPopup) return
+      finish(value)
       if (!owner.isDestroyed()) owner.focus()
     }, 0)
   })

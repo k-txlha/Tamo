@@ -22,6 +22,7 @@ const whelf: WhelfApi = {
   importBackup: () => ipcRenderer.invoke('backup:import'),
   hideDock: () => ipcRenderer.invoke('dock:hide'),
   showContextMenu: (request) => ipcRenderer.invoke('context-menu:show', request),
+  showLabelPopup: (request) => ipcRenderer.invoke('label-popup:show', request),
   closeContextMenu: () => ipcRenderer.invoke('context-menu:close'),
   copyItem: (id) => ipcRenderer.invoke('items:copy', id),
   copyAsset: (itemId, assetId) => ipcRenderer.invoke('items:copy-asset', { itemId, assetId }),

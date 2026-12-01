@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Braces, Check, Clipboard, File, Image, Link, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
 import type { DockStatus, ItemCard, ItemType } from '../shared/types'
@@ -167,7 +167,10 @@ export function App() {
   const [editing, setEditing] = useState(false)
   const [settingsInfo, setSettingsInfo] = useState<SettingsInfo | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [comment, setComment] = useState<{ id: number; value: string; x: number; y: number } | null>(null)
+  const [comment, setComment] = useState<{
+    id: number; value: string; title: 'Add Label' | 'Edit Label'; x: number; y: number
+    theme: 'pitch-black' | 'dark' | 'light'; accent: string | null
+  } | null>(null)
   const [menu, setMenu] = useState<{ item: ItemCard; x: number; y: number; selectedIds: number[] } | null>(null)
   const [undo, setUndo] = useState<
     { kind: 'items'; ids: number[]; label: string } | { kind: 'stack'; token: string; label: string } | null
@@ -178,8 +181,6 @@ export function App() {
   const railRef = useRef<HTMLDivElement>(null)
   const categoriesRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const commentRef = useRef<HTMLInputElement>(null)
-  const commentPopoverRef = useRef<HTMLFormElement>(null)
   const generation = useRef(0)
   const pending = useRef(false)
   const itemsRef = useRef<ItemCard[]>([])
@@ -252,23 +253,11 @@ export function App() {
     setPreviewKey((value) => value + 1)
     refresh()
   }, [refresh])
-  const focusInput = useCallback(() => {
-    if (status.mode === 'mouse') window.whelf.focusDock().catch(reportError)
-  }, [reportError, status.mode])
-
   useEffect(() => {
     if (!undo) return
     const timer = setTimeout(() => setUndo(null), 8000)
     return () => clearTimeout(timer)
   }, [undo])
-  useLayoutEffect(() => {
-    for (const [element, position] of [[commentPopoverRef.current, comment]] as const) {
-      const parent = element?.parentElement
-      if (!element || !parent || !position) continue
-      element.style.left = `${Math.max(4, Math.min(position.x, parent.clientWidth - element.offsetWidth - 4))}px`
-      element.style.top = `${Math.max(4, Math.min(position.y, parent.clientHeight - element.offsetHeight - 4))}px`
-    }
-  }, [menu, comment])
   useEffect(() => {
     if (menu || comment) {
       overlayWasOpen.current = true
@@ -281,13 +270,6 @@ export function App() {
     setSelection(new Set())
     setAnchorId(null)
   }, [type, debouncedSearch])
-  useEffect(() => {
-    if (!comment) return
-    const focus = (): void => commentRef.current?.focus()
-    if (status.mode === 'mouse') void window.whelf.focusDock().then(focus).catch(reportError)
-    else focus()
-  }, [comment?.id, reportError, status.mode])
-
   useEffect(() => {
     const unsubscribe = window.whelf.onDockStatus(setStatus)
     window.whelf.getDockStatus().then(setStatus).catch(reportError)
@@ -332,7 +314,7 @@ export function App() {
       window.removeEventListener('dragover', preventNavigation)
       window.removeEventListener('drop', preventNavigation)
     }
-  }, [])
+  }, [settingsInfo])
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(search), 150)
     return () => clearTimeout(timer)
@@ -517,11 +499,45 @@ export function App() {
       : window.whelf.undoStackRemoval(undo.token)
     work.then(() => { setUndo(null); refresh() }).catch(reportError)
   }, [undo, refresh, reportError])
-  const showComment = useCallback((item: ItemCard) => {
+  const showComment = useCallback((item: ItemCard, point?: { x: number; y: number }) => {
     setMenu(null)
     const card = document.querySelector<HTMLElement>(`[data-item-id="${item.id}"]`)?.getBoundingClientRect()
-    setComment({ id: item.id, value: item.comment ?? '', x: card?.left ?? 14, y: card?.bottom ?? 14 })
-  }, [])
+    setComment({
+      id: item.id,
+      value: item.comment ?? '',
+      title: item.comment ? 'Edit Label' : 'Add Label',
+      x: point?.x ?? window.screenX + (card?.left ?? 14),
+      y: point?.y ?? window.screenY + (card?.bottom ?? 14),
+      theme: settingsInfo?.preferences.theme ?? 'pitch-black',
+      accent: settingsInfo?.preferences.accent ?? null
+    })
+  }, [settingsInfo])
+  useEffect(() => {
+    if (!comment) return
+    let active = true
+    void window.whelf.showLabelPopup({
+      title: comment.title,
+      value: comment.value,
+      screenX: comment.x,
+      screenY: comment.y,
+      theme: comment.theme,
+      accent: comment.accent
+    }).then((value) => {
+      if (!active || value === null) return
+      return window.whelf.updateItem(comment.id, { comment: value || null }).then((result) => {
+        if (!result) throw new Error('Item no longer exists')
+        refresh()
+      })
+    }).catch((reason: unknown) => {
+      if (active) reportError(reason)
+    }).finally(() => {
+      if (active) setComment(null)
+    })
+    return () => {
+      active = false
+      window.whelf.closeContextMenu().catch(reportError)
+    }
+  }, [comment, refresh, reportError])
   useEffect(() => {
     if (!menu) return
     const options: ContextMenuOption[] = []
@@ -595,7 +611,7 @@ export function App() {
             }).catch(reportError)
           }
           break
-        case 'comment': showComment(item); break
+        case 'comment': showComment(item, { x: menu.x, y: menu.y }); break
         case 'show-folder': void window.whelf.showItemFile(item.id).catch(reportError); break
         case 'copy-path': void window.whelf.copyItemPath(item.id).catch(reportError); break
         case 'preview': openPreview(item.id); break
@@ -611,14 +627,6 @@ export function App() {
       window.whelf.closeContextMenu().catch(reportError)
     }
   }, [menu, settingsInfo, removeItems, copy, openEditor, reportError, showComment, openPreview, openGroup, ungroupItem])
-  const saveComment = useCallback(() => {
-    if (!comment) return
-    window.whelf.updateItem(comment.id, { comment: comment.value || null }).then((result) => {
-      if (!result) throw new Error('Item no longer exists')
-      setComment(null)
-      refresh()
-    }).catch(reportError)
-  }, [comment, refresh, reportError])
   const pin = useCallback((item: ItemCard) => {
     window.whelf.pinItems([item.id], !item.isPinned).catch(reportError)
   }, [reportError])
@@ -975,12 +983,12 @@ export function App() {
           </div>
           {scrolled && <button className="back-start" onClick={() => railRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' })}>Back to start</button>}
           {stackId !== null && <StackPanel itemId={stackId} side={side} version={version} onClose={closeStack}
-            onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            onError={reportError} onChanged={refresh} onNativeDrag={startNativeDrag}
             theme={settingsInfo?.preferences.theme} accent={settingsInfo?.preferences.accent}
             onPreview={(assetId) => openPreview(stackId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} image${count === 1 ? '' : 's'}.` })} />}
           {groupId !== null && <StackPanel itemId={groupId} kind="file" side={side} version={version} onClose={closeGroup}
-            onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            onError={reportError} onChanged={refresh} onNativeDrag={startNativeDrag}
             theme={settingsInfo?.preferences.theme} accent={settingsInfo?.preferences.accent}
             onPreview={(assetId) => openPreview(groupId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} file${count === 1 ? '' : 's'}.` })} />}
@@ -989,18 +997,6 @@ export function App() {
         </div>
       </section>
     </div>
-    {comment && <form ref={commentPopoverRef} className="comment-popover" style={{ left: comment.x, top: comment.y }}
-      onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
-      onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}
-      onSubmit={(event) => { event.preventDefault(); saveComment() }}>
-      <label>Note <input ref={commentRef} maxLength={200} value={comment.value}
-        onMouseDown={focusInput} onChange={(event) => setComment({ ...comment, value: event.target.value })} /></label>
-      <div className="comment-help"><span>Search finds it by these words.</span><span>{comment.value.length}/200</span></div>
-      <div className="comment-actions">
-        <button type="button" onClick={() => setComment(null)}>Cancel</button>
-        <button type="submit">Save</button>
-      </div>
-    </form>}
     {previewId !== null && <Suspense fallback={<div className="preview" role="status">Loading preview…</div>}>
       <Preview key={`${previewId}:${previewKey}:${previewAssetId ?? ''}:${previewEditing}`} itemId={previewId} initialAssetId={previewAssetId} initialEditing={previewEditing}
         preferences={settingsInfo?.preferences ?? null}

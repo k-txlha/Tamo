@@ -6,7 +6,7 @@ import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 import type { Theme } from '../shared/settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
 
-export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag, onPreview, theme = 'pitch-black', accent = null }: {
+export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onNativeDrag, onPreview, theme = 'pitch-black', accent = null }: {
   itemId: number
   kind?: 'image' | 'file'
   side: boolean
@@ -15,7 +15,6 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   onError: (reason: unknown) => void
   onRemoved: (token: string, count: number) => void
   onChanged: () => void
-  onFocusInput: () => void
   onNativeDrag: (token: string) => void
   onPreview: (assetId: number) => void
   theme?: Theme
@@ -26,7 +25,10 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<{ asset: StackAsset; x: number; y: number } | null>(null)
-  const [comment, setComment] = useState<{ asset: StackAsset; value: string } | null>(null)
+  const [comment, setComment] = useState<{
+    asset: StackAsset; value: string; title: 'Add Label' | 'Edit Label'; x: number; y: number
+    theme: Theme; accent: string | null
+  } | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const cached = useRef<{ key: string; token: string } | null>(null)
   const pending = useRef<{ key: string; explicit: boolean } | null>(null)
@@ -135,7 +137,17 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       switch (action) {
         case 'copy': void window.whelf.copyAsset(itemId, asset.id).catch(onError); break
         case 'open': void window.whelf.openPreviewFile(asset.id).catch(onError); break
-        case 'comment': setComment({ asset, value: asset.caption ?? '' }); break
+        case 'comment':
+          setComment({
+            asset,
+            value: asset.caption ?? '',
+            title: asset.caption ? 'Edit Label' : 'Add Label',
+            x: menu.x,
+            y: menu.y,
+            theme,
+            accent
+          })
+          break
         case 'show-folder': void window.whelf.showPreviewFile(asset.id).catch(onError); break
         case 'copy-path': void window.whelf.copyAssetPath(asset.id).catch(onError); break
         case 'preview': onPreview(asset.id); break
@@ -148,6 +160,31 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       window.whelf.closeContextMenu().catch(onError)
     }
   }, [menu, busy, kind, itemId, onError, onPreview, theme, accent])
+  useEffect(() => {
+    if (!comment) return
+    let active = true
+    void window.whelf.showLabelPopup({
+      title: comment.title,
+      value: comment.value,
+      screenX: comment.x,
+      screenY: comment.y,
+      theme: comment.theme,
+      accent: comment.accent
+    }).then((value) => {
+      if (!active || value === null) return
+      action(async () => {
+        await window.whelf.setStackCaption(itemId, comment.asset.id, value || null)
+      })
+    }).catch((reason: unknown) => {
+      if (active) onError(reason)
+    }).finally(() => {
+      if (active) setComment(null)
+    })
+    return () => {
+      active = false
+      window.whelf.closeContextMenu().catch(onError)
+    }
+  }, [comment, action, itemId, onError])
   const dragIds = (assetId: number): number[] => selected.has(assetId) ? [...selected] : [assetId]
   const heading = kind === 'image' ? stack?.comment?.trim() || 'Image group' : 'File group'
   return <section className="stack-panel" aria-label={kind === 'image' ? 'Image group' : 'File group'}
@@ -214,17 +251,5 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
         </div>)}
       </div>
     </div>
-    {comment && <form className="comment-popover stack-comment" onSubmit={(event) => {
-      event.preventDefault()
-      if (comment.value.length > 200) return
-      const current = comment
-      action(async () => { await window.whelf.setStackCaption(itemId, current.asset.id, current.value || null); setComment(null) })
-    }}>
-      <label>Note <input autoFocus aria-label={`Comment for ${comment.asset.name}`} maxLength={200} value={comment.value}
-        onMouseDown={onFocusInput} onChange={(event) => setComment({ ...comment, value: event.target.value })} /></label>
-      <div className="comment-help"><span>Search finds it by these words.</span><span>{comment.value.length}/200</span></div>
-      <div className="comment-actions"><button type="button" onClick={() => setComment(null)}>Cancel</button>
-        <button type="submit" disabled={busy || comment.value.length > 200}>Save</button></div>
-    </form>}
   </section>
 }
