@@ -12,7 +12,10 @@ export default defineConfig({
   preload: {
     build: {
       rollupOptions: {
-        input: 'electron/preload/index.ts',
+        input: {
+          index: 'electron/preload/index.ts',
+          'context-menu': 'electron/preload/context-menu.ts'
+        },
         output: {
           format: 'cjs',
           entryFileNames: '[name].cjs'

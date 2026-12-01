@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Clipboard, Expand, ExternalLink, FileOutput, FolderOpen, Image, MessageSquare, Trash2, X } from 'lucide-react'
+import { FileOutput, Image, Trash2, X } from 'lucide-react'
 import type { StackAsset, StackDetails } from '../shared/types'
+import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
+import type { Theme } from '../shared/settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
 
-export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag, onPreview }: {
+export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onFocusInput, onNativeDrag, onPreview, theme = 'pitch-black', accent = null }: {
   itemId: number
   kind?: 'image' | 'file'
   side: boolean
@@ -16,6 +18,8 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   onFocusInput: () => void
   onNativeDrag: (token: string) => void
   onPreview: (assetId: number) => void
+  theme?: Theme
+  accent?: string | null
 }) {
   const [stack, setStack] = useState<StackDetails | null>(null)
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
@@ -24,8 +28,6 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   const [menu, setMenu] = useState<{ asset: StackAsset; x: number; y: number } | null>(null)
   const [comment, setComment] = useState<{ asset: StackAsset; value: string } | null>(null)
   const scroll = useRef<HTMLDivElement>(null)
-  const panel = useRef<HTMLElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const cached = useRef<{ key: string; token: string } | null>(null)
   const pending = useRef<{ key: string; explicit: boolean } | null>(null)
   const generation = useRef(0)
@@ -47,21 +49,6 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
     cached.current = null
     setMessage('')
   }, [selected, version])
-  useLayoutEffect(() => {
-    if (!menu || !menuRef.current || !panel.current) return
-    const element = menuRef.current
-    element.style.left = `${Math.max(4, Math.min(menu.x, panel.current.clientWidth - element.offsetWidth - 4))}px`
-    element.style.top = `${Math.max(4, Math.min(menu.y, panel.current.clientHeight - element.offsetHeight - 4))}px`
-  }, [menu])
-  useEffect(() => {
-    if (!menu) return
-    const dismiss = (event: PointerEvent): void => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(null)
-    }
-    document.addEventListener('pointerdown', dismiss)
-    return () => document.removeEventListener('pointerdown', dismiss)
-  }, [menu])
-
   const columns = side ? 2 : 4
   const virtual = useVirtualizer({
     count: Math.ceil((stack?.assets.length ?? 0) / columns),
@@ -117,9 +104,53 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       return reload()
     }).catch(onError).finally(() => setBusy(false))
   }
+  useEffect(() => {
+    if (!menu) return
+    const options: ContextMenuOption[] = []
+    const add = (id: string, label: string, icon: ContextMenuIcon, destructive = false): void => {
+      options.push({ id, label, icon, disabled: busy, ...(destructive ? { destructive: true } : {}) })
+    }
+    add('copy', 'Copy', 'clipboard')
+    add('open', 'Open', 'external-link')
+    add('comment', menu.asset.caption ? 'Edit comment' : 'Add comment', 'message')
+    if (menu.asset.hasOrigin) {
+      add('show-folder', 'Show in folder', 'folder-open')
+      add('copy-path', 'Copy path', 'clipboard')
+    }
+    if (kind === 'image') add('preview', 'Preview', 'expand')
+    add('move-out', 'Move out', 'file-output')
+    add('delete', 'Delete', 'trash', true)
+
+    let active = true
+    void window.whelf.showContextMenu({
+      options,
+      screenX: menu.x,
+      screenY: menu.y,
+      theme,
+      accent
+    }).then((action) => {
+      if (!active || !action) return
+      const asset = menu.asset
+      setMenu(null)
+      switch (action) {
+        case 'copy': void window.whelf.copyAsset(itemId, asset.id).catch(onError); break
+        case 'open': void window.whelf.openPreviewFile(asset.id).catch(onError); break
+        case 'comment': setComment({ asset, value: asset.caption ?? '' }); break
+        case 'show-folder': void window.whelf.showPreviewFile(asset.id).catch(onError); break
+        case 'copy-path': void window.whelf.copyAssetPath(asset.id).catch(onError); break
+        case 'preview': onPreview(asset.id); break
+        case 'move-out': moveOut([asset.id]); break
+        case 'delete': remove([asset.id]); break
+      }
+    }).catch(onError)
+    return () => {
+      active = false
+      window.whelf.closeContextMenu().catch(onError)
+    }
+  }, [menu, busy, kind, itemId, onError, onPreview, theme, accent])
   const dragIds = (assetId: number): number[] => selected.has(assetId) ? [...selected] : [assetId]
   const heading = kind === 'image' ? stack?.comment?.trim() || 'Image group' : 'File group'
-  return <section ref={panel} className="stack-panel" aria-label={kind === 'image' ? 'Image group' : 'File group'}
+  return <section className="stack-panel" aria-label={kind === 'image' ? 'Image group' : 'File group'}
     onKeyDown={(event) => {
       if (event.key !== 'Escape') return
       if (comment) { event.stopPropagation(); setComment(null) }
@@ -164,8 +195,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
               onContextMenu={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
-                const bounds = panel.current?.getBoundingClientRect()
-                if (bounds) setMenu({ asset, x: event.clientX - bounds.left, y: event.clientY - bounds.top })
+                setMenu({ asset, x: event.screenX, y: event.screenY })
               }}>
               <input className="stack-select" type="checkbox" aria-label={`Select ${asset.name}`}
                 checked={selected.has(asset.id)} disabled={busy} onChange={() => setSelected((previous) => {
@@ -184,16 +214,6 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
         </div>)}
       </div>
     </div>
-    {menu && <div ref={menuRef} className="context-menu stack-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
-      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAsset(itemId, menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy</button>
-      <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.openPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><ExternalLink size={15} />Open</button>
-      <button role="menuitem" disabled={busy} onClick={() => { setComment({ asset: menu.asset, value: menu.asset.caption ?? '' }); setMenu(null) }}><MessageSquare size={15} />{menu.asset.caption ? 'Edit comment' : 'Add comment'}</button>
-      {menu.asset.hasOrigin && <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.showPreviewFile(menu.asset.id).catch(onError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>}
-      {menu.asset.hasOrigin && <button role="menuitem" disabled={busy} onClick={() => { void window.whelf.copyAssetPath(menu.asset.id).catch(onError); setMenu(null) }}><Clipboard size={15} />Copy path</button>}
-      {kind === 'image' && <button role="menuitem" disabled={busy} onClick={() => { onPreview(menu.asset.id); setMenu(null) }}><Expand size={15} />Preview</button>}
-      <button role="menuitem" disabled={busy} onClick={() => { moveOut([menu.asset.id]); setMenu(null) }}><FileOutput size={15} />Move out</button>
-      <button role="menuitem" className="destructive" disabled={busy} onClick={() => { remove([menu.asset.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
-    </div>}
     {comment && <form className="comment-popover stack-comment" onSubmit={(event) => {
       event.preventDefault()
       if (comment.value.length > 200) return

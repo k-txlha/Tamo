@@ -1,0 +1,194 @@
+import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron'
+import { join } from 'node:path'
+import type { ContextMenuIcon, ContextMenuOption, ContextMenuRequest } from '../../shared/ipc'
+import type { Theme } from '../../shared/settings'
+
+const icons = new Set<ContextMenuIcon>([
+  'clipboard', 'trash', 'x', 'pencil', 'external-link', 'message',
+  'folder-open', 'expand', 'image', 'file', 'file-output'
+])
+const themes = new Set<Theme>(['pitch-black', 'dark', 'light'])
+
+interface ActiveMenu {
+  window: BrowserWindow
+  optionIds: Set<string>
+  resolve: (value: string | null) => void
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object'
+}
+
+function parseOption(value: unknown): ContextMenuOption {
+  if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,48}$/.test(value.id) ||
+    typeof value.label !== 'string' || value.label.length < 1 || value.label.length > 100 ||
+    typeof value.icon !== 'string' || !icons.has(value.icon as ContextMenuIcon) ||
+    (value.destructive !== undefined && typeof value.destructive !== 'boolean') ||
+    (value.disabled !== undefined && typeof value.disabled !== 'boolean')) {
+    throw new Error('Invalid context menu option')
+  }
+  return {
+    id: value.id,
+    label: value.label,
+    icon: value.icon as ContextMenuIcon,
+    ...(value.destructive === undefined ? {} : { destructive: value.destructive }),
+    ...(value.disabled === undefined ? {} : { disabled: value.disabled })
+  }
+}
+
+function parseRequest(value: unknown): ContextMenuRequest {
+  if (!isRecord(value) || !Array.isArray(value.options) || value.options.length < 1 || value.options.length > 24 ||
+    !Number.isFinite(value.screenX) || !Number.isFinite(value.screenY) ||
+    typeof value.theme !== 'string' || !themes.has(value.theme as Theme) ||
+    (value.accent !== null && (typeof value.accent !== 'string' || value.accent.length > 64))) {
+    throw new Error('Invalid context menu request')
+  }
+  const options = value.options.map(parseOption)
+  if (new Set(options.map((option) => option.id)).size !== options.length) {
+    throw new Error('Duplicate context menu option')
+  }
+  return {
+    options,
+    screenX: value.screenX as number,
+    screenY: value.screenY as number,
+    theme: value.theme as Theme,
+    accent: value.accent as string | null
+  }
+}
+
+function validateOwner(event: IpcMainInvokeEvent, owner: BrowserWindow): void {
+  if (event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame) {
+    throw new Error('Invalid context menu sender')
+  }
+}
+
+export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => void): {
+  isOpen: () => boolean
+  close: () => void
+} {
+  let active: ActiveMenu | null = null
+  const finish = (selection: string | null): void => {
+    const current = active
+    if (!current) return
+    active = null
+    current.resolve(selection)
+    if (!current.window.isDestroyed()) current.window.close()
+  }
+  const preload = join(import.meta.dirname, '../preload/context-menu.cjs')
+  const renderer = join(import.meta.dirname, '../renderer/index.html')
+
+  ipcMain.handle('context-menu:show', (event, value: unknown) => {
+    validateOwner(event, owner)
+    const request = parseRequest(value)
+    if (active) finish(null)
+
+    const display = screen.getDisplayNearestPoint({ x: request.screenX, y: request.screenY })
+    const width = 256
+    const height = Math.min(420, request.options.length * 38 + 16)
+    const area = display.workArea
+    const x = Math.max(area.x, Math.min(request.screenX, area.x + area.width - width))
+    const y = Math.max(area.y, Math.min(request.screenY, area.y + area.height - height))
+    const menuWindow = new BrowserWindow({
+      x,
+      y,
+      width,
+      height,
+      parent: owner,
+      frame: false,
+      transparent: true,
+      backgroundColor: '#00000000',
+      hasShadow: false,
+      resizable: false,
+      movable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      show: false,
+      alwaysOnTop: true,
+      webPreferences: {
+        preload,
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        backgroundThrottling: false
+      }
+    })
+    menuWindow.setAlwaysOnTop(true, 'screen-saver')
+    menuWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    menuWindow.webContents.on('will-navigate', (navigationEvent) => navigationEvent.preventDefault())
+
+    const urlOptions = {
+      'context-menu': '',
+      items: JSON.stringify(request.options),
+      theme: request.theme,
+      accent: request.accent ?? ''
+    }
+
+    return new Promise<string | null>((resolve, reject) => {
+      active = {
+        window: menuWindow,
+        optionIds: new Set(request.options.filter((option) => !option.disabled).map((option) => option.id)),
+        resolve
+      }
+      menuWindow.on('blur', () => {
+        if (active?.window !== menuWindow) return
+        finish(null)
+        setTimeout(onPopupBlur, 50)
+      })
+      menuWindow.on('closed', () => finish(null))
+      const load = import.meta.env.DEV
+        ? Promise.resolve().then(() => {
+            const url = new URL(process.env.ELECTRON_RENDERER_URL!)
+            for (const [key, entry] of Object.entries(urlOptions)) url.searchParams.set(key, entry)
+            return menuWindow.loadURL(url.toString())
+          })
+        : menuWindow.loadFile(renderer, { query: urlOptions })
+      void load.then(() => {
+        if (active?.window !== menuWindow) return
+        menuWindow.show()
+        menuWindow.focus()
+      }).catch((error: unknown) => {
+        if (active?.window === menuWindow) active = null
+        menuWindow.removeAllListeners('blur')
+        menuWindow.removeAllListeners('closed')
+        if (!menuWindow.isDestroyed()) menuWindow.destroy()
+        reject(error)
+      })
+    })
+  })
+
+  ipcMain.handle('context-menu:select', (event, id: unknown) => {
+    if (!active || event.sender !== active.window.webContents || event.senderFrame !== active.window.webContents.mainFrame) {
+      throw new Error('Invalid context menu sender')
+    }
+    if (typeof id !== 'string' || !active.optionIds.has(id)) throw new Error('Invalid context menu action')
+    const selectedMenu = active
+    setTimeout(() => {
+      if (active !== selectedMenu) return
+      finish(id)
+      if (!owner.isDestroyed()) owner.focus()
+    }, 0)
+  })
+
+  ipcMain.handle('context-menu:dismiss', (event) => {
+    if (!active || event.sender !== active.window.webContents || event.senderFrame !== active.window.webContents.mainFrame) {
+      throw new Error('Invalid context menu sender')
+    }
+    const dismissedMenu = active
+    setTimeout(() => {
+      if (active !== dismissedMenu) return
+      finish(null)
+      if (!owner.isDestroyed()) owner.focus()
+    }, 0)
+  })
+
+  ipcMain.handle('context-menu:close', (event) => {
+    validateOwner(event, owner)
+    finish(null)
+  })
+
+  return {
+    isOpen: () => active !== null,
+    close: () => finish(null)
+  }
+}

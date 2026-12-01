@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { Braces, Check, Clipboard, Expand, ExternalLink, File, FileOutput, FolderOpen, Image, Link, MessageSquare, Palette, Pencil, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
+import { Braces, Check, Clipboard, File, Image, Link, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
 import type { DockStatus, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
@@ -9,6 +9,7 @@ import { fileIcon, fileTypeLabel } from './file-icon'
 import { colorValues } from './preview-utils'
 import { cardPrimaryAction } from './card-actions'
 import { selectionMergeMode } from './selection-actions'
+import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
@@ -167,7 +168,7 @@ export function App() {
   const [settingsInfo, setSettingsInfo] = useState<SettingsInfo | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [comment, setComment] = useState<{ id: number; value: string; x: number; y: number } | null>(null)
-  const [menu, setMenu] = useState<{ item: ItemCard; x: number; y: number } | null>(null)
+  const [menu, setMenu] = useState<{ item: ItemCard; x: number; y: number; selectedIds: number[] } | null>(null)
   const [undo, setUndo] = useState<
     { kind: 'items'; ids: number[]; label: string } | { kind: 'stack'; token: string; label: string } | null
   >(null)
@@ -178,7 +179,6 @@ export function App() {
   const categoriesRef = useRef<HTMLDivElement>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const commentRef = useRef<HTMLInputElement>(null)
-  const menuRef = useRef<HTMLDivElement>(null)
   const commentPopoverRef = useRef<HTMLFormElement>(null)
   const generation = useRef(0)
   const pending = useRef(false)
@@ -262,21 +262,13 @@ export function App() {
     return () => clearTimeout(timer)
   }, [undo])
   useLayoutEffect(() => {
-    for (const [element, position] of [[menuRef.current, menu], [commentPopoverRef.current, comment]] as const) {
+    for (const [element, position] of [[commentPopoverRef.current, comment]] as const) {
       const parent = element?.parentElement
       if (!element || !parent || !position) continue
       element.style.left = `${Math.max(4, Math.min(position.x, parent.clientWidth - element.offsetWidth - 4))}px`
       element.style.top = `${Math.max(4, Math.min(position.y, parent.clientHeight - element.offsetHeight - 4))}px`
     }
   }, [menu, comment])
-  useEffect(() => {
-    if (!menu) return
-    const dismiss = (event: PointerEvent): void => {
-      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) setMenu(null)
-    }
-    document.addEventListener('pointerdown', dismiss)
-    return () => document.removeEventListener('pointerdown', dismiss)
-  }, [menu])
   useEffect(() => {
     if (menu || comment) {
       overlayWasOpen.current = true
@@ -530,6 +522,95 @@ export function App() {
     const card = document.querySelector<HTMLElement>(`[data-item-id="${item.id}"]`)?.getBoundingClientRect()
     setComment({ id: item.id, value: item.comment ?? '', x: card?.left ?? 14, y: card?.bottom ?? 14 })
   }, [])
+  useEffect(() => {
+    if (!menu) return
+    const options: ContextMenuOption[] = []
+    const add = (id: string, label: string, icon: ContextMenuIcon, destructive = false): void => {
+      options.push({ id, label, icon, ...(destructive ? { destructive: true } : {}) })
+    }
+    if (menu.selectedIds.length > 1 && menu.selectedIds.includes(menu.item.id)) {
+      add('copy-selected', `Copy selected (${menu.selectedIds.length})`, 'clipboard')
+      add('delete-selected', 'Delete selected', 'trash', true)
+      add('unselect-all', 'Unselect all', 'x')
+    }
+    if (cardPrimaryAction(menu.item) !== 'open-group') add('copy', 'Copy', 'clipboard')
+    if (menu.item.type === 'text') add('edit', 'Edit', 'pencil')
+    if (menu.item.type === 'color') add('copy-rgb', 'Copy RGB', 'clipboard')
+    if (menu.item.type === 'text' || menu.item.type === 'url' ||
+      ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1)) {
+      add('open', 'Open', 'external-link')
+    }
+    add('comment', menu.item.comment ? 'Edit comment' : 'Add comment', 'message')
+    if ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && menu.item.hasOrigin) {
+      add('show-folder', 'Show in folder', 'folder-open')
+      add('copy-path', 'Copy path', 'clipboard')
+    }
+    if (menu.item.type !== 'file' && menu.item.type !== 'color') add('preview', 'Preview', 'expand')
+    if (cardPrimaryAction(menu.item) === 'open-group') {
+      add('open-group', 'Open group', menu.item.type === 'image' ? 'image' : 'file')
+      add('ungroup', 'Ungroup', 'file-output')
+    }
+    add('delete', 'Delete', 'trash', true)
+
+    let active = true
+    void window.whelf.showContextMenu({
+      options,
+      screenX: menu.x,
+      screenY: menu.y,
+      theme: settingsInfo?.preferences.theme ?? 'pitch-black',
+      accent: settingsInfo?.preferences.accent ?? null
+    }).then((action) => {
+      if (!active || !action) return
+      const item = menu.item
+      setMenu(null)
+      switch (action) {
+        case 'copy-selected':
+          void window.whelf.copyItems(menu.selectedIds).then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1200)
+          }).catch(reportError)
+          break
+        case 'delete-selected': removeItems(menu.selectedIds); break
+        case 'unselect-all': setSelection(new Set()); break
+        case 'copy': copy(item); break
+        case 'edit': openEditor(item.id); break
+        case 'copy-rgb':
+          void window.whelf.getItem(item.id).then((value) => {
+            if (!value || value.type !== 'color' || !value.content) throw new Error('Color no longer exists')
+            const color = colorValues(value.content.trim())
+            if (!color) throw new Error('Color cannot be converted')
+            return window.whelf.copyPreviewText(color.rgb)
+          }).catch(reportError)
+          break
+        case 'open':
+          if (item.type === 'text') {
+            if (typeof window.whelf.openText !== 'function') {
+              reportError(new Error('Text Open requires a full restart. Quit Whelf from the system tray, then start it again.'))
+            } else void window.whelf.openText(item.id).catch(reportError)
+          } else if (item.type === 'url') void window.whelf.openPreviewUrl(item.id).catch(reportError)
+          else if (item.type === 'file' || item.type === 'image') {
+            void window.whelf.getItem(item.id).then((value) => {
+              if (!value || value.assets?.length !== 1) throw new Error('This item does not contain a single file')
+              return window.whelf.openPreviewFile(value.assets[0]!.id)
+            }).catch(reportError)
+          }
+          break
+        case 'comment': showComment(item); break
+        case 'show-folder': void window.whelf.showItemFile(item.id).catch(reportError); break
+        case 'copy-path': void window.whelf.copyItemPath(item.id).catch(reportError); break
+        case 'preview': openPreview(item.id); break
+        case 'open-group': openGroup(item); break
+        case 'ungroup': ungroupItem(item); break
+        case 'delete': removeItems([item.id]); break
+      }
+    }).catch((reason: unknown) => {
+      if (active) reportError(reason)
+    })
+    return () => {
+      active = false
+      window.whelf.closeContextMenu().catch(reportError)
+    }
+  }, [menu, settingsInfo, removeItems, copy, openEditor, reportError, showComment, openPreview, openGroup, ungroupItem])
   const saveComment = useCallback(() => {
     if (!comment) return
     window.whelf.updateItem(comment.id, { comment: comment.value || null }).then((result) => {
@@ -541,8 +622,8 @@ export function App() {
   const pin = useCallback((item: ItemCard) => {
     window.whelf.pinItems([item.id], !item.isPinned).catch(reportError)
   }, [reportError])
-  const copySelection = useCallback(() => {
-    window.whelf.copyItems([...selection]).then(() => {
+  const copySelection = useCallback((ids: number[] = [...selection]) => {
+    window.whelf.copyItems(ids).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 1200)
     }).catch(reportError)
@@ -874,7 +955,7 @@ export function App() {
                       event.preventDefault()
                       event.stopPropagation()
                       setSelected(virtual.index)
-                      setMenu({ item, x: event.clientX, y: event.clientY })
+                      setMenu({ item, x: event.screenX, y: event.screenY, selectedIds: [...selection] })
                     }}
                     onPaste={(event) => {
                       setSelected(virtual.index)
@@ -895,10 +976,12 @@ export function App() {
           {scrolled && <button className="back-start" onClick={() => railRef.current?.scrollTo({ left: 0, top: 0, behavior: 'smooth' })}>Back to start</button>}
           {stackId !== null && <StackPanel itemId={stackId} side={side} version={version} onClose={closeStack}
             onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            theme={settingsInfo?.preferences.theme} accent={settingsInfo?.preferences.accent}
             onPreview={(assetId) => openPreview(stackId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} image${count === 1 ? '' : 's'}.` })} />}
           {groupId !== null && <StackPanel itemId={groupId} kind="file" side={side} version={version} onClose={closeGroup}
             onError={reportError} onChanged={refresh} onFocusInput={focusInput} onNativeDrag={startNativeDrag}
+            theme={settingsInfo?.preferences.theme} accent={settingsInfo?.preferences.accent}
             onPreview={(assetId) => openPreview(groupId, assetId)}
             onRemoved={(token, count) => setUndo({ kind: 'stack', token, label: `Removed ${count} file${count === 1 ? '' : 's'}.` })} />}
           {settingsOpen && settingsInfo && <Settings info={settingsInfo} position={status.position} onInfo={setSettingsInfo}
@@ -906,61 +989,6 @@ export function App() {
         </div>
       </section>
     </div>
-    {menu && <div ref={menuRef} className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}
-      onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
-      onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}>
-      {selection.size > 1 && selection.has(menu.item.id) && <>
-        <button role="menuitem" onClick={() => { copySelection(); setMenu(null) }}><Clipboard size={15} />Copy selected ({selection.size})</button>
-        <button role="menuitem" className="destructive" onClick={() => { removeItems([...selection]); setMenu(null) }}><Trash2 size={15} />Delete selected</button>
-        <button role="menuitem" onClick={() => { setSelection(new Set()); setMenu(null) }}><X size={15} />Unselect all</button>
-      </>}
-      {cardPrimaryAction(menu.item) !== 'open-group' &&
-        <button role="menuitem" onClick={() => { copy(menu.item); setMenu(null) }}><Clipboard size={15} />Copy</button>}
-      {menu.item.type === 'text' && <button role="menuitem" onClick={() => openEditor(menu.item.id)}><Pencil size={15} />Edit</button>}
-      {menu.item.type === 'color' && <button role="menuitem" onClick={() => {
-        const id = menu.item.id
-        setMenu(null)
-        void window.whelf.getItem(id).then((item) => {
-          if (!item || item.type !== 'color' || !item.content) throw new Error('Color no longer exists')
-          const color = colorValues(item.content.trim())
-          if (!color) throw new Error('Color cannot be converted')
-          return window.whelf.copyPreviewText(color.rgb)
-        }).catch(reportError)
-      }}><Clipboard size={15} />Copy RGB</button>}
-      {(menu.item.type === 'text' || menu.item.type === 'url' ||
-        ((menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1)) &&
-        <button role="menuitem" onClick={() => {
-          const item = menu.item
-          setMenu(null)
-          if (item.type === 'text') {
-            if (typeof window.whelf.openText !== 'function') {
-              reportError(new Error('Text Open requires a full restart. Quit Whelf from the system tray, then start it again.'))
-            } else {
-              void window.whelf.openText(item.id).catch(reportError)
-            }
-          }
-          else if (item.type === 'url') void window.whelf.openPreviewUrl(item.id).catch(reportError)
-          else void window.whelf.getItem(item.id).then((value) => {
-            if (!value || value.assets?.length !== 1) throw new Error('This item does not contain a single file')
-            return window.whelf.openPreviewFile(value.assets[0]!.id)
-          }).catch(reportError)
-        }}><ExternalLink size={15} />Open</button>}
-      <button role="menuitem" onClick={() => showComment(menu.item)}><MessageSquare size={15} />{menu.item.comment ? 'Edit comment' : 'Add comment'}</button>
-      {(menu.item.type === 'file' || menu.item.type === 'image') && menu.item.assetCount === 1 && <>
-        {menu.item.hasOrigin && <button role="menuitem" onClick={() => { window.whelf.showItemFile(menu.item.id).catch(reportError); setMenu(null) }}><FolderOpen size={15} />Show in folder</button>}
-        {menu.item.hasOrigin && <button role="menuitem" onClick={() => { window.whelf.copyItemPath(menu.item.id).catch(reportError); setMenu(null) }}><Clipboard size={15} />Copy path</button>}
-      </>}
-      {menu.item.type !== 'file' && menu.item.type !== 'color' &&
-        <button role="menuitem" onClick={() => openPreview(menu.item.id)}><Expand size={15} />Preview</button>}
-      {cardPrimaryAction(menu.item) === 'open-group' &&
-        <>
-          <button role="menuitem" onClick={() => openGroup(menu.item)}>
-            {menu.item.type === 'image' ? <Image size={15} /> : <File size={15} />}Open group
-          </button>
-          <button role="menuitem" onClick={() => ungroupItem(menu.item)}><FileOutput size={15} />Ungroup</button>
-        </>}
-      <button role="menuitem" className="destructive" onClick={() => { removeItems([menu.item.id]); setMenu(null) }}><Trash2 size={15} />Delete</button>
-    </div>}
     {comment && <form ref={commentPopoverRef} className="comment-popover" style={{ left: comment.x, top: comment.y }}
       onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
       onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}

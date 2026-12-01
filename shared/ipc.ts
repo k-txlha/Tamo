@@ -1,5 +1,30 @@
 import type { CardsPage, DockPosition, DockStatus, Item, ItemInput, ItemType, StackDetails } from './types'
-import type { Preferences, SettingsInfo } from './settings'
+import type { Preferences, SettingsInfo, Theme } from './settings'
+
+export type ContextMenuIcon =
+  | 'clipboard' | 'trash' | 'x' | 'pencil' | 'external-link' | 'message'
+  | 'folder-open' | 'expand' | 'image' | 'file' | 'file-output'
+
+export interface ContextMenuOption {
+  id: string
+  label: string
+  icon: ContextMenuIcon
+  destructive?: boolean
+  disabled?: boolean
+}
+
+export interface ContextMenuRequest {
+  options: ContextMenuOption[]
+  screenX: number
+  screenY: number
+  theme: Theme
+  accent: string | null
+}
+
+export interface ContextMenuApi {
+  select: (id: string) => Promise<void>
+  dismiss: () => Promise<void>
+}
 
 export const ipcChannels = {
   itemsList: 'items:list',
@@ -29,6 +54,8 @@ export interface WhelfApi {
   exportBackup: () => Promise<string | null>
   importBackup: () => Promise<{ imported: number; conflicts: number; skippedCode: number } | null>
   hideDock: () => Promise<void>
+  showContextMenu: (request: ContextMenuRequest) => Promise<string | null>
+  closeContextMenu: () => Promise<void>
   copyItem: (id: number) => Promise<boolean>
   copyAsset: (itemId: number, assetId: number) => Promise<void>
   pasteItem: (id: number) => Promise<boolean>

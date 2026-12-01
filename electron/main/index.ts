@@ -22,6 +22,7 @@ import { PreferencesStore } from './preferences'
 import { createPolicyScheduler } from './policy-scheduler'
 import { registerSettingsIpc } from './settings-ipc'
 import { ShortcutManager } from './shortcuts'
+import { registerContextMenuIpc } from './context-menu'
 import type { Preferences } from '../../shared/settings'
 
 let window: BrowserWindow | null = null
@@ -36,6 +37,7 @@ let pasteTarget = 0n
 let isQuitting = false
 let editor: { editing: () => boolean; release: () => void } | null = null
 let quitPromptOpen = false
+let contextMenu: ReturnType<typeof registerContextMenuIpc> | null = null
 
 function showWindow(): void {
   dock?.open('keyboard')
@@ -103,6 +105,10 @@ if (!app.requestSingleInstanceLock()) {
       return
     }
     const getPreferences = () => preferences
+    contextMenu = registerContextMenuIpc(window, () => {
+      if (!contextMenu?.isOpen() && !window?.isFocused() && preferences.closeOnBlur && !preferences.keepOpen &&
+        dock?.getStatus().mode === 'keyboard') dock.close()
+    })
     const storedPosition = repository.settingsGet().dockPosition
     if (storedPosition !== undefined && storedPosition !== 'top' && storedPosition !== 'left' && storedPosition !== 'right') {
       dialog.showErrorBox('Whelf settings error', 'The saved dock position is invalid.')
@@ -151,6 +157,7 @@ if (!app.requestSingleInstanceLock()) {
       dock?.close()
     })
     window.on('blur', () => {
+      if (contextMenu?.isOpen()) return
       if (preferences.closeOnBlur && !preferences.keepOpen && dock?.getStatus().mode === 'keyboard') dock.close()
     })
 
@@ -288,6 +295,7 @@ if (!app.requestSingleInstanceLock()) {
       return
     }
     isQuitting = true
+    contextMenu?.close()
     stopClipboardWatcher?.()
     stopEdgeWatcher?.()
     stopPurge?.()
