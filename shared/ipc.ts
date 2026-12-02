@@ -81,6 +81,7 @@ export interface WhelfApi {
   onDockStatus: (callback: (status: DockStatus) => void) => () => void
   dropText: (text: string) => Promise<void>
   dropFiles: (files: File[], target: number | null, stack: boolean) => Promise<void>
+  dropFileUrls: (urls: string[], target: number | null, stack: boolean) => Promise<void>
   uploadFiles: () => Promise<void>
   prepareDrag: (ids: number[], explicit: boolean, assetIds?: number[]) => Promise<
     { needsAction: true } | { needsAction: false; token: string; text: string | null; url: string | null }

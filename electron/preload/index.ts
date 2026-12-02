@@ -46,6 +46,7 @@ const whelf: WhelfApi = {
     }))
     await ipcRenderer.invoke('ingest:files', { files: data, target, stack })
   },
+  dropFileUrls: (urls, target, stack) => ipcRenderer.invoke('ingest:file-urls', { urls, target, stack }),
   uploadFiles: () => ipcRenderer.invoke('ingest:upload'),
   prepareDrag: (ids, explicit, assetIds) => ipcRenderer.invoke('drag:prepare', { ids, explicit, assetIds }),
   startDrag: (token, preview) => ipcRenderer.invoke('drag:start', { token, preview }),

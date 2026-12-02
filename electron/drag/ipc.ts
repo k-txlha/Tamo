@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, normalize } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { app, dialog, ipcMain, nativeImage, type BrowserWindow, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import type Database from 'better-sqlite3'
 import type { DragPreviewBounds } from '../../shared/types'
@@ -116,7 +117,7 @@ export function registerDragIpc(
     service.text(text)
     schedulePolicy()
   })
-  ipcMain.handle('ingest:files', async (event, payload: unknown) => {
+  const ingestFiles = async (event: IpcMainInvokeEvent, payload: unknown): Promise<void> => {
     validate(event)
     if (!payload || typeof payload !== 'object') throw new Error('Invalid drop')
     const value = payload as { files?: unknown; target?: unknown; stack?: unknown }
@@ -136,11 +137,27 @@ export function registerDragIpc(
     if (matchingDrag && active) {
       if (target === null) return
       if (active.assetIds) {
-        if (repository.get(active.ids[0]!)?.type !== 'image') throw new Error('Only images can be added to an image stack')
-        const mergedId = repository.moveImagesToStack(active.ids[0]!, target, active.assetIds)
+        const source = repository.get(active.ids[0]!)
+        const targetItem = repository.get(target)
+        if (!source || !targetItem || (source.type !== 'image' && source.type !== 'file') ||
+          (targetItem.type !== 'image' && targetItem.type !== 'file')) {
+          throw new Error('Drag source or target is no longer available')
+        }
+        if (source.id === target) return
+        if (source.type === 'image' && targetItem.type === 'image') {
+          const mergedId = repository.moveImagesToStack(source.id, target, active.assetIds)
+          consumed.add(active)
+          schedulePurge()
+          notify(mergedId)
+          return
+        }
+        const separatedIds = source.type === 'image'
+          ? repository.splitImages(source.id, active.assetIds)
+          : repository.splitFiles(source.id, active.assetIds)
         consumed.add(active)
+        schedulePolicy()
         schedulePurge()
-        notify(mergedId)
+        for (const id of new Set([source.id, ...separatedIds])) notify(id)
         return
       }
       const sourceIds = active.ids.filter((id) => id !== target)
@@ -156,12 +173,9 @@ export function registerDragIpc(
     if (target !== null && (!targetItem || (targetItem.type !== 'image' && targetItem.type !== 'file'))) {
       throw new Error('Invalid drop target')
     }
-    const externalTarget = targetItem?.type === 'image' ? target : null
-    if (externalTarget !== null || value.stack) {
-      if (files.some((file) => !/\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name))) {
-        throw new Error('Only images can be added to an image stack')
-      }
-    }
+    const allImages = files.every((file) => /\.(png|jpe?g|gif|webp|bmp)$/i.test(file.name))
+    const externalTarget = targetItem?.type === 'image' && allImages ? target : null
+    const createStack = value.stack && allImages
     const temporary = join(root, 'drag-temp', `${Date.now()}-${randomUUID()}`)
     const paths: string[] = []
     const unavailableOrigins = new Set<string>()
@@ -184,7 +198,7 @@ export function registerDragIpc(
         if (externalTarget !== null) {
           const sourceIds = importedIds.filter((id) => id !== externalTarget)
           if (sourceIds.length) mergedId = repository.mergeImages(externalTarget, sourceIds).id
-        } else if (value.stack && importedIds.length > 1) {
+        } else if (createStack && importedIds.length > 1) {
           const first = importedIds[0]!
           mergedId = repository.mergeImages(first, importedIds.slice(1)).id
         }
@@ -195,6 +209,28 @@ export function registerDragIpc(
     } finally {
       await rm(temporary, { recursive: true, force: true })
     }
+  }
+  ipcMain.handle('ingest:files', ingestFiles)
+  ipcMain.handle('ingest:file-urls', async (event, value: unknown) => {
+    validate(event)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid dropped file URLs')
+    const request = value as { urls?: unknown; target?: unknown; stack?: unknown }
+    if (!Array.isArray(request.urls) || !request.urls.length || request.urls.length > 500 ||
+      !request.urls.every((uri) => typeof uri === 'string') || typeof request.stack !== 'boolean') {
+      throw new Error('Invalid dropped file URLs')
+    }
+    const files = request.urls.map((uri) => {
+      let parsed: URL
+      try {
+        parsed = new URL(uri)
+      } catch {
+        throw new Error('Invalid dropped file URL')
+      }
+      if (parsed.protocol !== 'file:') throw new Error('Only local file URLs are supported')
+      const path = fileURLToPath(parsed)
+      return { path, name: basename(path), bytes: null }
+    })
+    await ingestFiles(event, { files, target: request.target, stack: request.stack })
   })
   ipcMain.handle('ingest:upload', async (event) => {
     validate(event)

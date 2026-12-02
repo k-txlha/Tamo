@@ -39,9 +39,9 @@ features in this guide:
   permanent removal of all existing code items, including pinned items. Older
   backup imports skip unsupported code items and report their count; backup files
   themselves are not modified.
-- Remove New stack and dock-position controls from the toolbar. Dock position is
+- Remove New group and dock-position controls from the toolbar. Dock position is
   changed in Settings. Selecting multiple files in the upload dialog automatically
-  creates an image stack when all are images, or one file group otherwise,
+  creates an image group when all are images, or one file group otherwise,
   including mixed images and other files. Selecting existing dock cards does not
   automatically merge them.
 - Move card preview and comment actions to the item options menu. Remove its Close
@@ -54,7 +54,7 @@ features in this guide:
   At the start of the card rail, keep the first card's leading edge fully visible;
   retain the edge fade when scrolling.
 - Selected dock images and files can be dragged onto another image or file card to
-  combine them into one image stack or, for mixed/other files, one file group.
+  combine them into one image group or, for mixed/other files, one file group.
   Preserve their assets, pin status and compatible metadata; reject conflicts rather
   than discard data. Internal drags should not show the external Drop to save overlay.
 - Keep normal native dragging, including native drag-to-merge, for compatibility
@@ -66,11 +66,12 @@ features in this guide:
   retain image thumbnails. Native file dragging uses the Windows shell icon for
   the first dragged file, with a generic fallback.
 - Remove Pin from right-click menus; use a circular pin control on the card, visible
-  for pinned items. Allow the options menu to extend outside the dock within the
-  application window, hide its scrollbar while retaining wheel scrolling, and match
-  the current theme. Style comments after the supplied reference. Use an original
-  outlined arrow cursor and the user-provided hand pointer for actionable controls;
-  retain text and drag cursors where appropriate.
+  for pinned items. Show all item and group-member menus in separate custom-styled
+  popup windows positioned at the pointer, clamped to the display work area, and
+  matched to the current theme. Hide the menu scrollbar while retaining wheel
+  scrolling. Style comments after the supplied reference. Use an original outlined
+  arrow cursor and the user-provided hand pointer for actionable controls; retain
+  text and drag cursors where appropriate.
 - Offer OLED Black, Dark and Light themes and apply the chosen theme throughout
   Whelf. Existing retired dark themes migrate to Dark; the former System option
   migrates to the current Windows light or dark appearance.
@@ -92,7 +93,7 @@ features in this guide:
 | F11 | Category separation | 8.8 |
 | F12 | All Items as the main view | 8.8 |
 | F13 | Clear all except pinned | 8.4 |
-| F14 | Image stacks | 8.9 |
+| F14 | Image groups | 8.9 |
 | S1-S4 | Dock position, theme, retention, extra settings | 10 |
 | U1-U6 | Hotkey, animation, size, scroll, positions, extra UX | 5, 9 |
 
@@ -342,6 +343,14 @@ END;
 
 `managed` means Whelf owns a copy inside `assets/`. `linked` means the card points to the user's original file. **Whelf must never delete a linked file.**
 
+Migration `003_original_paths.sql` adds nullable `item_assets.original_path`.
+Migration `004_asset_pins.sql` adds `item_assets.is_pinned`, preserving independent
+pin state for group members.
+New managed imports retain their source location when one is available; old
+managed items, clipboard images and browser-created drops may not have one.
+Linked items use `path` as their original location. Source locations are protected
+from managed writes and deletion while referenced.
+
 ### 4.3 Connection and migrations
 
 ```ts
@@ -417,11 +426,11 @@ LIMIT 100;
 
 Use **one pre-created window**. Show and hide it instead of creating it on each hotkey press.
 
-| Position | Visible dock | Window (includes preview space) | Card flow |
+| Position | Visible dock | Window bounds (preview closed / open) | Card flow |
 |---|---|---|---|
-| Top middle | 960 x 248 | 1020 x 700 | Horizontal |
-| Left middle | 340 x 620 | 860 x 660 | Vertical |
-| Right middle | 340 x 620 | 860 x 660 | Vertical |
+| Top middle | 960 x 248 | 1020 x 248 / 1020 x 700 | Horizontal |
+| Left middle | 340 x 620 | 340 x 660 / 1100 x 660 | Vertical |
+| Right middle | 340 x 620 | 340 x 660 / 1100 x 660 | Vertical |
 
 - Sizes are in DIP, so Windows scaling is handled.
 - Clamp to the work area, for example `Math.min(960, workArea.width - 80)`.
@@ -433,11 +442,11 @@ import { join } from 'node:path'
 
 export type DockPosition = 'top' | 'left' | 'right'
 
-export function dockBounds(pos: DockPosition) {
+export function dockBounds(pos: DockPosition, preview = false) {
   const { workArea: wa } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
   const top = pos === 'top'
-  const width = Math.min(top ? 1020 : 860, wa.width)
-  const height = Math.min(top ? 700 : 660, wa.height)
+  const width = Math.min(top ? 1020 : preview ? 1100 : 340, wa.width)
+  const height = Math.min(top ? (preview ? 700 : 248) : 660, wa.height)
   const centerX = Math.round(wa.x + (wa.width - width) / 2)
   const centerY = Math.round(wa.y + (wa.height - height) / 2)
   return {
@@ -871,9 +880,9 @@ function onDrop(e: React.DragEvent, targetId?: number) {
 | Dropped on | Result |
 |---|---|
 | Empty dock area | New item (several images become separate cards by default) |
-| Empty area with `Alt` held | New stack from all dropped images |
-| Image card or open stack | Add images to that stack |
-| Whelf image or file card onto another image or file card | Combine the cards as an image stack or file group |
+| Empty area with `Alt` held | New group from all dropped images |
+| Image card or open group | Add images to that group |
+| Whelf image or file card onto another image or file card | Combine the cards as an image group or file group |
 
 ### 7.4 Pick and drop to paste (drag out)
 
@@ -926,9 +935,12 @@ export function registerDrag(
   startup, because the Windows clipboard or a destination may still reference it.
   References retained longer than this are not guaranteed to remain valid.
 - Managed assets have hashed names. Stage a hard link or copy in `drag-temp/` using the **original filename**.
+- Native file drags use the source card snapshot as the drag image, falling back
+  to the file icon if capture is unavailable. Windows controls the native
+  file/path label; Alt-drag remains the path-free internal grouping gesture.
 - Check that linked files still exist. Show **File moved or deleted** if not.
 - Resolve paths from item IDs only. Never accept raw paths from the renderer for drag-out.
-- While Whelf's own drag is active, remember the IDs. If it drops back onto a card, treat it as **merge into stack**, not a new import.
+- While Whelf's own drag is active, remember the IDs. If it drops back onto a card, treat it as **merge into group**, not a new import.
 - Verify both methods early with Notepad, Word, VS Code, Explorer, Chrome upload fields, Slack and WhatsApp Desktop, using the non-activating window.
 
 ---
@@ -937,12 +949,13 @@ export function registerDrag(
 
 ### 8.1 Comments (F5)
 
-- Right-click then **Add comment**, or press `C` on a focused card.
+- Right-click then **Add label**, or press `C` on a focused card.
 - Small popover anchored to the card, up to 200 characters.
 - `Enter` saves, `Esc` cancels.
 - On the card, the comment becomes the **title line**, like EdgeDrop's notes.
 - Included in search.
-- Each image in a stack can also have a `caption`.
+- Individual stack or file-group members can have comments. Existing per-image
+  captions are used as member comments and remain stored as asset captions.
 - Phase 5 decision: combine comments when stacking images. If the combined comment
   exceeds 200 characters, stop the merge and ask the user to shorten the comments.
 
@@ -951,6 +964,10 @@ export function registerDrag(
 - Pin icon on hover, always visible when pinned, or press `P`.
 - Pinned cards stay at the start of every category, followed by a thin divider.
 - Drag to reorder pinned cards and save `pin_order`. This internal reorder uses a pin handle, so it does not conflict with drag-out.
+- Members inside image and file groups can be pinned independently without leaving
+  the group. Ungrouping carries each member's pin to its new card.
+- A group containing a pinned member is protected from Clear, retention and storage
+  limits; removing a pinned member requires confirmation.
 
 ### 8.3 Multi-select (F3, F6)
 
@@ -963,14 +980,19 @@ export function registerDrag(
 | `Delete` | Delete selected |
 | `Esc` | Clear selection, then close dock |
 
-The normal header stays visible. Drag a selected card to drag the selection; drag
-selected image or file cards onto another image or file card to combine them.
-The right-click menu provides selection actions; Escape clears the selection.
+The selection toolbar replaces Clear while items are selected, with actions to
+delete the selection or clear the selection. Image selections can be merged into
+an image group; file-only or mixed image/file selections can be merged into a file group.
+In All, merge is offered only when all selected items are loaded and supported.
+Other categories offer deletion without merge. Drag a selected card to drag the
+selection; drag selected image or file cards onto another image or file card to
+combine them. The right-click menu also provides selection actions.
 
 - Store selected IDs in a `Set` plus one `anchorId` for ranges.
 - Clicking a card during selection mode toggles it instead of pasting.
 - Deleting a selection that includes pinned items asks for confirmation.
-- Individual files inside a group or stack can also be selected and dragged or removed.
+- Individual files inside a group or stack can be selected and dragged externally,
+  removed with Undo, or moved out into separate Whelf cards.
 - Phase 5 decision: stop file-group removal if the remaining group matches another
   existing card; ask the user to resolve the duplicate rather than merging it.
 - Phase 5 decision: Copy joins text-only selections with newlines; a selection
@@ -998,27 +1020,36 @@ WHERE deleted_at IS NULL AND is_pinned = 0
 
 ### 8.5 Preview (F8)
 
-Open with `Space`, the expand icon, or the context menu. The preview is a flyout **below** the top dock or **beside** a side dock.
+Open eligible items with `Space` or the context menu. Files and colors have no
+preview action; file groups can be opened to access their members. The preview is
+a flyout **below** the top dock or **beside** a side dock.
 
 | Type | Preview |
 |---|---|
 | Text | Scrollable text, word and character count |
-| Code | Syntax highlighting, language label, wrap toggle |
 | URL | Domain, path, full URL, **Open** and **Copy clean link** |
-| Color | Large swatch; copy as HEX, RGB or HSL |
-| Image | Fit, zoom, dimensions, size |
-| Stack | Grid with checkboxes, left and right navigation |
-| PDF | Thumbnail in v1; built-in viewer later |
-| Office and other files | Shell thumbnail or icon, name, size, path, **Open**, **Show in folder** |
+| Image | Fully fitted preview without scrolling |
+| Stack | One fitted image at a time with Previous/Next arrows over the image; no thumbnail strip |
 
-- Try `nativeImage.createThumbnailFromPath()` for file thumbnails. Fall back to `app.getFileIcon()`. Results depend on the handlers installed on the PC.
+- File and image context menus provide **Open** for individual assets using the
+  Windows association, with confirmation for executables and scripts. Managed
+  files are opened from a correctly named temporary copy, not the stored hash.
+  Text **Open** writes a temporary `.txt` copy; external edits do not update Whelf.
+  Temporary copies can remain in `drag-temp/` until a later startup after 24 hours.
+- **Show in folder** reveals the recorded original; it reports an unavailable
+  location for older managed items or items without an original file. **Copy
+  RGB** on colors preserves alpha using RGBA when needed. Links retain Preview
+  and Open, and their cards do not repeat the URL or show a Link label.
 - Serve assets through a custom `whelf://asset/<id>` protocol. Resolve the ID in main, and never expose raw file paths as URLs.
+- Image and file group previews show each member's comment or filename, never the
+  group comment or name. Single-item previews show their comment or title/filename.
 - Render copied HTML as **plain text**. Never inject it into the app's DOM.
 - Do not fetch link previews from the web in v1.
 
 ### 8.6 Editor (F9)
 
 - Opens in the preview area, enlarging it to about 720 x 420.
+- Text cards also offer direct **Edit** in their context menu.
 - Text and URLs use a `textarea`. Code uses CodeMirror 6, loaded with `React.lazy`.
 - Buttons: **Save** (`Ctrl+S`), **Save as new** (`Ctrl+Shift+S`), **Copy**, **Cancel**.
 - Tools: trim, UPPER, lower, Title Case, format JSON, remove tracking parameters, undo.
@@ -1065,11 +1096,11 @@ Tabs, in order:
 - Search works inside the current tab.
 - Each tab keeps its own scroll position while the dock is open.
 
-### 8.9 Photo stacks (F14)
+### 8.9 Image groups (F14)
 
-Example: a stack titled **Family Photos** holds all related images under one card.
+Example: an image group titled **Family Photos** holds all related images under one card.
 
-Create a stack:
+Create a group:
 
 - Select several image cards and drag them onto an image or file card.
 - Drag one image card onto another.
@@ -1077,15 +1108,26 @@ Create a stack:
 - Upload several images together.
 - Copy several image files together.
 
-Manage a stack:
+Manage a group:
 
-- Name it (stored in `title`, searchable).
-- Card shows three layered thumbnails and a count badge.
-- Open to see a grid. Reorder, caption, select, delete or **move out**.
-- **Ungroup** turns every image back into a card.
-- Drag the card to send all images, or select some and drag only those.
+- The card shows three layered thumbnails and a count badge without an inner background;
+  clicking it or choosing **Open group** opens the group.
+- **Ungroup** in the item options turns every member into a separate card.
+- The vertically scrolling grid shows individual cards. Select members to delete
+  with Undo or move them into separate Whelf cards; selecting all moves all out.
+- The image-group header shows the group comment, falling back to "Image group".
+  Selection actions are round icon buttons beside Close and do not shift the grid.
+- Right-click a member to copy, comment, preview, show in folder, copy its path,
+  delete it, or move it out. Drag a member or selection to another application.
+- Each member has its own pin toggle; pinning does not pin the whole group.
+- The group-name, caption and reorder controls are removed; existing names and
+  captions remain stored, and existing captions are available as member comments.
+- Member comments move to the resulting cards when members are moved out. If
+  comments cannot be combined within 200 characters, stop without data loss.
+- If moving file-group members would collide with an existing card, stop without
+  modifying either card. Linked originals are never modified or deleted.
 - **Paste** places all image files on the clipboard. Some apps accept only one pasted image or none, so dragging is the fallback.
-- No hard limit; virtualize the grid for large stacks.
+- No hard limit; virtualize the grid for large groups.
 
 Rules:
 
@@ -1112,7 +1154,8 @@ Based on EdgeDrop's demo recordings and style files:
 - Dark grey cards with large radius and no heavy borders.
 - Card footer: type or title on the left, time on the right.
 - Hover shows a small floating action pill: pin, expand, copy, delete.
-- A rounded dark context menu, a compact note popover, and a detached preview panel.
+- A rounded dark context menu and matching detached label popup, plus a detached
+  preview panel.
 
 **Top dock**
 
@@ -1274,7 +1317,7 @@ export function useHorizontalWheel(ref: RefObject<HTMLElement | null>, enabled =
 - Add edge fades to show that more content exists.
 - Show a **Back to start** button after scrolling far.
 
-**Settings layout on the top dock:** a horizontal row of section columns (General, Dock, Appearance, Storage, Privacy, Shortcuts, About). Each column is about 300 px wide. Section chips above jump to a column. The dock may grow to 320 px while Settings is open.
+**Settings layout:** Settings stays within the dock window bounds and uses three tabs: Behaviour, Position, and Appearance. Each tab contains horizontally scrollable cards with a short category label, title, description, and related controls. The mouse wheel scrolls between cards without a visible scrollbar, and individual cards do not scroll. Behaviour contains startup, item actions, visibility, history, data, and privacy options; Position contains edge placement, display, and edge activation; Appearance contains theme, accent, and feedback indicators.
 
 ### 9.6 Keyboard map
 
@@ -1398,7 +1441,9 @@ WHERE deleted_at IS NULL
   filenames and captions plus unique managed assets and thumbnails. The budget
   excludes database overhead, staging and orphaned files; physical disk use may
   also differ while deleted files await purge.
-  Linked items retain their original paths in backups; their contents are not copied,
+  Backups include recorded original paths for managed items as well as linked
+  paths; these paths can reveal local folder and file names. Pinned group members
+  protect their containing group from history and storage limits. Linked contents are not copied,
   so links may be unavailable on another PC. Conservative secret detection is enabled
   by default and is imperfect.
 
@@ -1414,10 +1459,11 @@ WHERE deleted_at IS NULL
 | `items:get` | Full item with assets |
 | `items:update` | Title, comment, content, category |
 | `items:pin` | Pin, unpin, reorder |
+| `group:pin-asset` | Pin or unpin one group member |
 | `items:delete`, `items:restore` | Delete and undo |
 | `items:clear` | Clear except pinned |
 | `items:copy`, `items:paste` | Use items |
-| `stack:merge`, `stack:split`, `stack:reorder` | Stacks |
+| `stack:merge`, `stack:split`, `group:split` | Stacks and file groups |
 | `ingest:files`, `ingest:text` | Drop and upload |
 | `drag:start` | Native drag-out |
 | `settings:get`, `settings:set` | Preferences |
@@ -1618,7 +1664,7 @@ onto image cards. Full selection and stack-management controls remain in Phase 5
 
 ```text
 Implement sections 8.1 to 8.4 and 8.9: comments, pins, multi-select bar, soft delete with undo,
-Clear except pinned, purge of unreferenced assets, and image stacks with merge, split,
+Clear except pinned, purge of unreferenced assets, and image groups with merge, split,
 reorder, captions and ungroup.
 ```
 

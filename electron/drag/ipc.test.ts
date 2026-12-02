@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { BrowserWindow } from 'electron'
 import { describe, expect, it, vi } from 'vitest'
 import { openDb } from '../db/connection'
@@ -279,6 +280,117 @@ describe('drag IPC', () => {
       expect(repo.list(null)).toHaveLength(2)
       expect(repo.get(target.id)?.assets).toHaveLength(1)
       expect(readFileSync(path, 'utf8')).toBe('external')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('imports non-image drops over an image card as individual file items', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-drop-file-over-image-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    try {
+      const window = new BrowserWindow()
+      registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const image = repo.insertOrBump({ type: 'image', contentHash: 'target-image', assets: [{
+        position: 0, storage: 'linked', path: join(root, 'target.png'), original_name: 'target.png',
+        mime: null, size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }] })
+      const paths = [join(root, 'external.txt'), join(root, 'external.pdf')]
+      paths.forEach((path) => writeFileSync(path, path))
+      const drop = mocks.handlers.get('ingest:files')!
+      await drop(event, {
+        files: [{ path: paths[0], name: 'external.txt', bytes: null }], target: image.id, stack: false
+      })
+      await drop(event, {
+        files: [{ path: paths[1], name: 'external.pdf', bytes: null }], target: image.id, stack: true
+      })
+      const items = repo.list(null)
+      expect(items).toHaveLength(3)
+      expect(repo.get(image.id)?.assets).toHaveLength(1)
+      expect(items.filter((item) => item.type === 'file').map((item) => item.assets?.[0]?.original_name).sort())
+        .toEqual(['external.pdf', 'external.txt'])
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('ingests local file URLs from external drag sources as file items', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-drop-file-url-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    try {
+      const window = new BrowserWindow()
+      registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const path = join(root, 'code-file.txt')
+      writeFileSync(path, 'file from the workspace')
+      await mocks.handlers.get('ingest:file-urls')!(event, {
+        urls: [pathToFileURL(path).href], target: null, stack: false
+      })
+      const item = repo.list(null)[0]!
+      expect(item.type).toBe('file')
+      expect(item.assets?.[0]?.original_name).toBe('code-file.txt')
+      expect(item.assets?.[0]?.storage).toBe('managed')
+      expect(readFileSync(item.assets![0]!.path, 'utf8')).toBe('file from the workspace')
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('splits a dragged file-group member when dropped over an image card', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-drop-group-member-over-image-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    try {
+      mocks.startDrag.mockClear()
+      const window = new BrowserWindow()
+      registerDragIpc(db, window, new DockController(window, 'top', () => {}, () => {}), root)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const repo = new ItemsRepository(db)
+      const paths = [join(root, 'one.txt'), join(root, 'two.txt')]
+      paths.forEach((path) => writeFileSync(path, path))
+      const group = repo.insertOrBump({
+        type: 'file', title: '2 files', contentHash: 'file-group',
+        assets: paths.map((path, position) => ({
+          position, storage: 'linked', path, original_name: path.split(/[\\/]/).pop()!,
+          mime: null, size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+        }))
+      })
+      const image = repo.insertOrBump({ type: 'image', contentHash: 'target-image', assets: [{
+        position: 0, storage: 'linked', path: join(root, 'target.png'), original_name: 'target.png',
+        mime: null, size_bytes: 1, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }] })
+      const asset = group.assets![0]!
+      const prepared = await mocks.handlers.get('drag:prepare')!(event, {
+        ids: [group.id], assetIds: [asset.id], explicit: false
+      }) as { token: string }
+      let dropped: Promise<unknown> | undefined
+      mocks.startDrag.mockImplementationOnce(({ files }) => {
+        dropped = mocks.handlers.get('ingest:files')!(event, {
+          files: files.map((path) => ({ path, name: 'one.txt', bytes: null })),
+          target: image.id, stack: false
+        }) as Promise<unknown>
+      })
+      await mocks.handlers.get('drag:start')!(event, { token: prepared.token })
+      expect(dropped).toBeDefined()
+      await dropped
+      expect(repo.get(group.id)?.assets?.map((value) => value.original_name)).toEqual(['two.txt'])
+      expect(repo.get(image.id)?.assets).toHaveLength(1)
+      expect(repo.list(null).filter((item) => item.type === 'file').map((item) => item.assets?.[0]?.original_name))
+        .toContain('one.txt')
     } finally {
       db.close()
       rmSync(root, { recursive: true, force: true })

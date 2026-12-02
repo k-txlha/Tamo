@@ -745,8 +745,21 @@ export function App() {
         if (internal && target !== null) setSelection(new Set())
       })
     } else {
-      const uri = event.dataTransfer.getData('text/uri-list').split(/\r?\n/).find((value) => value && !value.startsWith('#'))
-      const text = uri || event.dataTransfer.getData('text/plain')
+      const uris = event.dataTransfer.getData('text/uri-list').split(/\r?\n/)
+        .filter((value) => value && !value.startsWith('#'))
+      const fileUrls = uris.length > 0 && uris.every((uri) => {
+        try { return new URL(uri).protocol === 'file:' } catch { return false }
+      })
+      if (fileUrls) {
+        const internal = nativeDrag.current
+        if (internal) nativeDrag.current = false
+        task = window.whelf.dropFileUrls(uris, target, event.altKey).then(() => {
+          if (internal && target !== null) setSelection(new Set())
+        })
+        task.catch(reportError).finally(() => setProgress(null))
+        return
+      }
+      const text = uris[0] || event.dataTransfer.getData('text/plain')
       if (!text) {
         setError('This drop does not contain a supported file or text')
         return
