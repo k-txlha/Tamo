@@ -22,6 +22,31 @@
     "url": "https://github.com/k-txlha/whelf/issues"
   },
   "homepage": "https://github.com/k-txlha/whelf#readme",
+  "build": {
+    "appId": "com.whelf.app",
+    "productName": "Whelf",
+    "directories": {
+      "output": "dist"
+    },
+    "artifactName": "${productName}-Setup-${version}-${arch}.${ext}",
+    "asar": true,
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Whelf"
+    }
+  },
   "dependencies": {
     "@tanstack/react-virtual": "^3.14.28",
     "better-sqlite3": "^13.2.0",
