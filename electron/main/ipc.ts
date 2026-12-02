@@ -163,7 +163,10 @@ export function registerIpc(
     if (!Array.isArray(ids) || !ids.every(validId)) {
       throw new Error('Invalid item ids')
     }
-    if (ids.some((id) => items.get(id)?.is_pinned)) {
+    if (ids.some((id) => {
+      const item = items.get(id)
+      return !!item && (item.is_pinned === 1 || item.assets?.some((asset) => asset.is_pinned === 1))
+    })) {
       const release = holdDock()
       try {
         const answer = await dialog.showMessageBox(window, {

@@ -9,7 +9,7 @@ describe('code removal migration', () => {
   it('upgrades old assets without inventing original paths', () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-origin-migration-'))
     const path = join(root, 'whelf.db')
-    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql']
+    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql', '004_asset_pins.sql']
       .map((name) => readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', name), 'utf8'))
     let db = openDb(path, migrations.slice(0, 2))
     try {
@@ -21,8 +21,9 @@ describe('code removal migration', () => {
         VALUES (?, 0, 'managed', ?, 'old.txt', 1)`).run(item.lastInsertRowid, join(root, 'managed'))
       db.close()
       db = openDb(path, migrations)
-      expect(db.pragma('user_version', { simple: true })).toBe(3)
+      expect(db.pragma('user_version', { simple: true })).toBe(4)
       expect(new ItemsRepository(db).get(Number(item.lastInsertRowid))?.assets?.[0]?.original_path).toBeNull()
+      expect(new ItemsRepository(db).get(Number(item.lastInsertRowid))?.assets?.[0]?.is_pinned).toBe(0)
     } finally {
       db.close()
       rmSync(root, { recursive: true, force: true })

@@ -36,7 +36,7 @@ vi.mock('../clipboard/write', () => ({ writeText: mocks.writeText }))
 describe('preview IPC', () => {
   it('reveals recorded origins and opens managed files and text through temporary copies', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-preview-open-'))
-    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql']
+    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql', '004_asset_pins.sql']
       .map((name) => readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', name), 'utf8'))
     const db = openDb(join(root, 'whelf.db'), migrations)
     try {
@@ -85,7 +85,8 @@ describe('preview IPC', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const path = join(root, 'file.txt')
       writeFileSync(path, 'original')
@@ -122,7 +123,8 @@ describe('preview IPC', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const window = new BrowserWindow()
       const repo = new ItemsRepository(db)
@@ -156,7 +158,8 @@ describe('preview IPC', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       mocks.openPath.mockClear()
       mocks.openExternal.mockClear()

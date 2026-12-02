@@ -20,7 +20,8 @@ describe('file ingestion', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const small = join(root, 'small.txt')
       const large = join(root, 'large.txt')
@@ -52,7 +53,8 @@ describe('file ingestion', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const file = join(root, 'first.txt')
       writeFileSync(file, 'original')
@@ -76,7 +78,8 @@ describe('file ingestion', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const path = join(root, 'original.txt')
       writeFileSync(path, 'large')
@@ -96,7 +99,8 @@ describe('file ingestion', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const input = join(root, 'input.txt')
       writeFileSync(input, 'input content')

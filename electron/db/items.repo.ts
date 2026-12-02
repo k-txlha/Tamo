@@ -224,14 +224,15 @@ export class ItemsRepository {
         .get(targetId) as { position: number }
       let position = next.position
       const insert = this.db.prepare(`
-        INSERT INTO item_assets (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption, original_path)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO item_assets (item_id, position, storage, path, original_name, mime, size_bytes, sha256, width, height, thumb_path, caption, original_path, is_pinned)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const source of sources) {
         if (!source) throw new Error('Item disappeared')
         for (const asset of source.assets ?? []) {
           insert.run(targetId, position++, asset.storage, asset.path, asset.original_name, asset.mime,
-            asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption, asset.original_path ?? null)
+            asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption,
+            asset.original_path ?? null, asset.is_pinned ?? 0)
         }
       }
       const now = Date.now()
@@ -295,8 +296,8 @@ export class ItemsRepository {
       const insertAsset = this.db.prepare(`
         INSERT INTO item_assets (
           item_id, position, storage, path, original_name, mime, size_bytes,
-          sha256, width, height, thumb_path, caption, original_path
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          sha256, width, height, thumb_path, caption, original_path, is_pinned
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
 
       for (const [position, asset] of (input.assets ?? []).entries()) {
@@ -313,7 +314,8 @@ export class ItemsRepository {
           asset.height,
           asset.thumb_path,
           asset.caption,
-          asset.original_path ?? null
+          asset.original_path ?? null,
+          asset.is_pinned ?? 0
         )
       }
 
@@ -494,6 +496,19 @@ export class ItemsRepository {
     })()
   }
 
+  setAssetPinned(itemId: number, assetId: number, pinned: boolean): void {
+    this.db.transaction(() => {
+      const item = this.get(itemId)
+      if (!item || (item.type !== 'image' && item.type !== 'file') ||
+        !item.assets?.some((asset) => asset.id === assetId)) {
+        throw new Error('File not found in group')
+      }
+      this.db.prepare('UPDATE item_assets SET is_pinned = ? WHERE id = ? AND item_id = ?')
+        .run(pinned ? 1 : 0, assetId, itemId)
+      this.db.prepare('UPDATE items SET updated_at = ? WHERE id = ?').run(Date.now(), itemId)
+    })()
+  }
+
   splitImages(itemId: number, assetIds: number[]): number[] {
     return this.db.transaction(() => {
       const item = this.get(itemId)
@@ -517,10 +532,11 @@ export class ItemsRepository {
           this.adoptOrigin(existing.assets[0]!, asset)
           const comment = combineComments([existing.comment, asset.caption, ungroup && index === 0 ? item.comment : null])
           const title = ungroup && index === 0 ? combineTitles([existing, item]) : existing.title
-          this.db.prepare('UPDATE item_assets SET caption = ? WHERE id = ?').run(caption, existing.assets[0]!.id)
+          this.db.prepare('UPDATE item_assets SET caption = ?, is_pinned = max(is_pinned, ?) WHERE id = ?')
+            .run(caption, asset.is_pinned ?? 0, existing.assets[0]!.id)
           this.db.prepare('UPDATE items SET title = ?, comment = ?, is_sensitive = ?, updated_at = ? WHERE id = ?')
             .run(title, comment, existing.is_sensitive || item.is_sensitive ? 1 : 0, Date.now(), existing.id)
-          if (item.is_pinned && !existing.is_pinned) this.pin(existing.id, true)
+          if ((item.is_pinned || asset.is_pinned) && !existing.is_pinned) this.pin(existing.id, true)
           reindex(this.db, existing.id)
           destination = existing
         } else {
@@ -528,9 +544,10 @@ export class ItemsRepository {
           destination = this.insertOrBump({
             type: 'image', title: ungroup && index === 0 ? item.title || asset.original_name : asset.original_name,
             comment: combineComments([asset.caption, ungroup && index === 0 ? item.comment : null]),
-            contentHash: hash, source: item.source, isSensitive: !!item.is_sensitive, assets: [{ ...copy, position: 0 }]
+            contentHash: hash, source: item.source, isSensitive: !!item.is_sensitive,
+            assets: [{ ...copy, position: 0 }]
           })
-          if (item.is_pinned) this.pin(destination.id, true)
+          if (item.is_pinned || asset.is_pinned) this.pin(destination.id, true)
         }
         result.push(destination.id)
         this.db.prepare('DELETE FROM item_assets WHERE id = ? AND item_id = ?').run(asset.id, itemId)
@@ -594,6 +611,7 @@ export class ItemsRepository {
       const comment = combineComments([item.comment, asset.caption])
       this.db.prepare('UPDATE items SET content_hash = ?, comment = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
         .run(hash, comment, Date.now(), Date.now(), itemId)
+      if (asset.is_pinned && !item.is_pinned) this.pin(itemId, true)
       reindex(this.db, itemId)
       return
     }
@@ -603,10 +621,11 @@ export class ItemsRepository {
     this.adoptOrigin(existing.assets[0]!, asset)
     const comment = combineComments([existing.comment, item.comment, caption])
     const title = combineTitles([existing, item])
-    this.db.prepare('UPDATE item_assets SET caption = ? WHERE id = ?').run(caption, existing.assets[0]!.id)
+    this.db.prepare('UPDATE item_assets SET caption = ?, is_pinned = max(is_pinned, ?) WHERE id = ?')
+      .run(caption, asset.is_pinned ?? 0, existing.assets[0]!.id)
     this.db.prepare('UPDATE items SET title = ?, comment = ?, is_sensitive = ?, updated_at = ? WHERE id = ?')
       .run(title, comment, existing.is_sensitive || item.is_sensitive ? 1 : 0, Date.now(), existing.id)
-    if (item.is_pinned && !existing.is_pinned) this.pin(existing.id, true)
+    if ((item.is_pinned || asset.is_pinned) && !existing.is_pinned) this.pin(existing.id, true)
     this.db.prepare('UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(Date.now(), Date.now(), itemId)
     reindex(this.db, existing.id)
   }
@@ -641,7 +660,8 @@ export class ItemsRepository {
             use_count, created_at, updated_at, last_used_at, deleted_at)
           VALUES ('image', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
         `).run(asset.original_name, `stack:removed:${randomUUID()}`, item.source,
-          item.is_pinned, item.pin_order, item.is_sensitive, now, now, now, now)
+          item.is_pinned || asset.is_pinned ? 1 : 0, item.is_pinned ? item.pin_order : null,
+          item.is_sensitive, now, now, now, now)
         const id = Number(inserted.lastInsertRowid)
         this.db.prepare('UPDATE item_assets SET item_id = ?, position = 0 WHERE id = ? AND item_id = ?')
           .run(id, asset.id, itemId)
@@ -695,7 +715,8 @@ export class ItemsRepository {
             use_count, created_at, updated_at, last_used_at, deleted_at)
           VALUES ('file', ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)
         `).run(asset.original_name, `file:removed:${randomUUID()}`, item.source,
-          item.is_pinned, item.pin_order, item.is_sensitive, now, now, now, now)
+          item.is_pinned || asset.is_pinned ? 1 : 0, item.is_pinned ? item.pin_order : null,
+          item.is_sensitive, now, now, now, now)
         const id = Number(inserted.lastInsertRowid)
         this.db.prepare('UPDATE item_assets SET item_id = ?, position = 0 WHERE id = ? AND item_id = ?')
           .run(id, asset.id, itemId)
@@ -708,6 +729,7 @@ export class ItemsRepository {
           ? remaining.length === 1 ? remaining[0]!.original_name : `${remaining.length} files`
           : item.title
         const comment = remaining.length === 1 ? combineComments([item.comment, remaining[0]!.caption]) : item.comment
+        if (remaining.length === 1 && remaining[0]!.is_pinned && !item.is_pinned) this.pin(itemId, true)
         this.db.prepare('UPDATE items SET content_hash = ?, title = ?, comment = ?, updated_at = ?, last_used_at = ? WHERE id = ?')
           .run(hash, title, comment, now, now, itemId)
         reindex(this.db, itemId)
@@ -740,7 +762,7 @@ export class ItemsRepository {
         const id = removal.removedIds[index]!
         this.db.prepare('UPDATE items SET content_hash = ?, title = ?, comment = ?, deleted_at = NULL, is_pinned = 0, pin_order = NULL WHERE id = ?')
           .run(hash, title, comment, id)
-        if (item.is_pinned) this.pin(id, true)
+        if (item.is_pinned || asset.is_pinned) this.pin(id, true)
         reindex(this.db, id)
       }
       return removal.removedIds
@@ -780,7 +802,8 @@ export class ItemsRepository {
       `)
       const insert = this.db.prepare(`
         INSERT INTO item_assets (id, item_id, position, storage, path, original_name, mime, size_bytes,
-          sha256, width, height, thumb_path, caption, original_path) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          sha256, width, height, thumb_path, caption, original_path, is_pinned)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `)
       for (const { row, assets } of removal.before) {
         update.run(row.type, row.title, row.content, row.html, row.comment, row.language,
@@ -788,7 +811,8 @@ export class ItemsRepository {
           row.created_at, row.updated_at, row.last_used_at, row.deleted_at, row.id)
         for (const asset of assets) {
           insert.run(asset.id, asset.item_id, asset.position, asset.storage, asset.path, asset.original_name,
-            asset.mime, asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption, asset.original_path ?? null)
+            asset.mime, asset.size_bytes, asset.sha256, asset.width, asset.height, asset.thumb_path, asset.caption,
+            asset.original_path ?? null, asset.is_pinned ?? 0)
         }
         reindex(this.db, row.id)
       }
@@ -846,6 +870,7 @@ export class ItemsRepository {
         SELECT id FROM items
         WHERE deleted_at IS NULL
           AND is_pinned = 0
+          AND NOT EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1)
           AND (? IS NULL OR type = ?)
       `).all(type, type) as { id: number }[]
       const ids = rows.map((row) => row.id)
@@ -854,6 +879,7 @@ export class ItemsRepository {
           UPDATE items SET deleted_at = ?
           WHERE deleted_at IS NULL
             AND is_pinned = 0
+            AND NOT EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1)
             AND (? IS NULL OR type = ?)
         `).run(now, type, type)
       }

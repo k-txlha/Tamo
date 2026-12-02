@@ -95,7 +95,9 @@ function retentionIds(db: Database.Database, settings: Preferences, now: number)
   if (settings.retentionDays === null) return []
   const cutoff = now - settings.retentionDays * 86_400_000
   return (db.prepare(`
-    SELECT id FROM items WHERE deleted_at IS NULL AND is_pinned = 0 AND last_used_at < ?
+    SELECT id FROM items WHERE deleted_at IS NULL AND is_pinned = 0
+      AND NOT EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1)
+      AND last_used_at < ?
       AND NOT (? = 1 AND coalesce(trim(comment), '') <> '')
       AND NOT (? = 1 AND source = 'upload')
     ORDER BY last_used_at, id
@@ -110,7 +112,9 @@ export function countExpired(db: Database.Database, settings: Preferences, now =
 export function applyRetention(db: Database.Database, settings: Preferences, now = Date.now()): number[] {
   return db.transaction(() => {
     const ids = retentionIds(db, settings, now)
-    const remove = db.prepare('UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0')
+    const remove = db.prepare(`UPDATE items SET deleted_at = ?, updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0
+        AND NOT EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1)`)
     for (const id of ids) remove.run(now, now, id)
     return ids
   })()
@@ -118,7 +122,10 @@ export function applyRetention(db: Database.Database, settings: Preferences, now
 
 function snapshot(db: Database.Database): { items: PolicyItem[]; assets: PolicyAsset[] } {
   const items = db.prepare(`
-    SELECT id, is_pinned, last_used_at, updated_at, title, content, html, comment, language
+    SELECT id, CASE WHEN is_pinned = 1 OR EXISTS (
+      SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1
+    ) THEN 1 ELSE 0 END AS is_pinned,
+      last_used_at, updated_at, title, content, html, comment, language
     FROM items WHERE deleted_at IS NULL ORDER BY last_used_at, id
   `).all() as PolicyItem[]
   const assets = db.prepare(`
@@ -176,7 +183,9 @@ export async function applyLimits(
     const plan = planLimits(costed, sizes, settings.maxItems, settings.budgetBytes)
     if (plan.blocked !== 'protected-budget' && plan.removeIds.length) {
       db.transaction(() => {
-        const remove = db.prepare('UPDATE items SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0')
+        const remove = db.prepare(`UPDATE items SET deleted_at = ?, updated_at = ?
+          WHERE id = ? AND deleted_at IS NULL AND is_pinned = 0
+            AND NOT EXISTS (SELECT 1 FROM item_assets a WHERE a.item_id = items.id AND a.is_pinned = 1)`)
         for (const id of plan.removeIds) {
           if (remove.run(now, now, id).changes !== 1) throw new Error('History changed while enforcing storage limits')
         }

@@ -30,7 +30,8 @@ describe('capture file rollback', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const original = join(root, 'original.png')
       writeFileSync(original, 'original content')
@@ -59,7 +60,8 @@ describe('capture file rollback', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const original = join(root, 'original.png')
       writeFileSync(original, 'original content')

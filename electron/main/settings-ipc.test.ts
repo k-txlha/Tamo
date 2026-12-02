@@ -30,6 +30,7 @@ describe('settings IPC', () => {
       db.exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE items (id INTEGER PRIMARY KEY, deleted_at INTEGER, is_pinned INTEGER,
           last_used_at INTEGER, comment TEXT, source TEXT);
+        CREATE TABLE item_assets (id INTEGER PRIMARY KEY, item_id INTEGER, is_pinned INTEGER NOT NULL DEFAULT 0);
         INSERT INTO items VALUES (1, NULL, 0, 0, NULL, 'clipboard'), (2, NULL, 1, 0, NULL, 'clipboard');`)
       const window = { webContents: { mainFrame: {} } } as BrowserWindow
       const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
@@ -104,7 +105,8 @@ describe('settings IPC', () => {
     try {
       db.exec(`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
         CREATE TABLE items (id INTEGER PRIMARY KEY, deleted_at INTEGER, is_pinned INTEGER,
-          last_used_at INTEGER, comment TEXT, source TEXT);`)
+          last_used_at INTEGER, comment TEXT, source TEXT);
+        CREATE TABLE item_assets (id INTEGER PRIMARY KEY, item_id INTEGER, is_pinned INTEGER NOT NULL DEFAULT 0);`)
       const window = { webContents: { mainFrame: {} } } as BrowserWindow
       const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
       mocks.message.mockImplementationOnce(async () => {

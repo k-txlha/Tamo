@@ -10,7 +10,7 @@ import { reserveStoragePath } from './storage-lock'
 describe('purge', () => {
   it('does not delete a managed path recorded as an original, even when both items are deleted', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-purge-origin-'))
-    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql']
+    const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql', '004_asset_pins.sql']
       .map((name) => readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', name), 'utf8'))
     const db = openDb(join(root, 'whelf.db'), migrations)
     try {
@@ -40,7 +40,8 @@ describe('purge', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       mkdirSync(join(root, 'assets'))
       mkdirSync(join(root, 'thumbs'))
@@ -80,7 +81,8 @@ describe('purge', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const path = join(root, 'original.txt')
       writeFileSync(path, 'original')
@@ -104,7 +106,8 @@ describe('purge', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       mkdirSync(join(root, 'assets'))
       const path = join(root, 'assets', 'c'.repeat(64))

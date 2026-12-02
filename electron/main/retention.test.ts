@@ -13,7 +13,7 @@ function setup(): Database.Database {
       updated_at INTEGER, title TEXT, content TEXT, html TEXT, comment TEXT, language TEXT,
       source TEXT, deleted_at INTEGER);
     CREATE TABLE item_assets (id INTEGER PRIMARY KEY, item_id INTEGER, storage TEXT, path TEXT,
-      thumb_path TEXT, original_name TEXT, caption TEXT);
+      thumb_path TEXT, original_name TEXT, caption TEXT, is_pinned INTEGER NOT NULL DEFAULT 0);
   `)
   return db
 }
@@ -30,10 +30,12 @@ describe('retention and limits', () => {
       add.run(3, 0, 0, 'clipboard', 'keep')
       add.run(4, 0, 0, 'upload', null)
       add.run(5, 0, now, 'clipboard', null)
+      add.run(6, 0, 0, 'clipboard', null)
+      db.prepare('INSERT INTO item_assets (item_id, is_pinned) VALUES (6, 1)').run()
       expect(countExpired(db, defaultPreferences, now)).toBe(1)
       expect(applyRetention(db, defaultPreferences, now)).toEqual([1])
       expect((db.prepare('SELECT id FROM items WHERE deleted_at IS NULL ORDER BY id').all() as Array<{ id: number }>)
-        .map((row) => row.id)).toEqual([2, 3, 4, 5])
+        .map((row) => row.id)).toEqual([2, 3, 4, 5, 6])
       expect(applyRetention(db, { ...defaultPreferences, retentionDays: null }, now)).toEqual([])
     } finally {
       db.close()
@@ -72,8 +74,8 @@ describe('retention and limits', () => {
         (id, is_pinned, last_used_at, updated_at, source) VALUES (?, ?, ?, 0, 'clipboard')`).run(1, 0, 1)
       db.prepare(`INSERT INTO items
         (id, is_pinned, last_used_at, updated_at, source) VALUES (?, ?, ?, 0, 'clipboard')`).run(2, 1, 2)
-      db.prepare("INSERT INTO item_assets VALUES (?, ?, ?, ?, NULL, '', NULL)").run(1, 1, 'linked', linked)
-      db.prepare("INSERT INTO item_assets VALUES (?, ?, ?, ?, NULL, '', NULL)").run(2, 2, 'managed', managed)
+      db.prepare("INSERT INTO item_assets VALUES (?, ?, ?, ?, NULL, '', NULL, 0)").run(1, 1, 'linked', linked)
+      db.prepare("INSERT INTO item_assets VALUES (?, ?, ?, ?, NULL, '', NULL, 0)").run(2, 2, 'managed', managed)
       const tooSmall = { ...defaultPreferences, maxItems: 1, budgetBytes: 6 }
       expect(await applyLimits(db, root, tooSmall, () => tooSmall, 100))
         .toEqual({ removeIds: [], blocked: 'protected-budget' })
@@ -96,9 +98,27 @@ describe('retention and limits', () => {
     try {
       db.prepare(`INSERT INTO items
         (id, is_pinned, last_used_at, updated_at, source) VALUES (1, 0, 1, 0, 'clipboard')`).run()
-      const settings = { ...defaultPreferences, maxItems: 1 }
+      const settings = { ...defaultPreferences, maxItems: 0 }
       await expect(applyLimits(db, root, settings, () => ({ ...settings, maxItems: 2 })))
         .rejects.toThrow('History or settings changed')
+      expect((db.prepare('SELECT deleted_at FROM items WHERE id = 1').get() as { deleted_at: number | null }).deleted_at).toBeNull()
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('protects a group that contains a pinned member from storage limits', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-member-limits-'))
+    const db = setup()
+    try {
+      db.prepare(`INSERT INTO items
+        (id, is_pinned, last_used_at, updated_at, source) VALUES (1, 0, 1, 0, 'clipboard')`).run()
+      db.prepare(`INSERT INTO item_assets (item_id, storage, path, original_name, is_pinned)
+        VALUES (1, 'linked', '', '', 1)`).run()
+      const settings = { ...defaultPreferences, maxItems: 0 }
+      await expect(applyLimits(db, root, settings, () => settings))
+        .resolves.toEqual({ removeIds: [], blocked: 'protected-count' })
       expect((db.prepare('SELECT deleted_at FROM items WHERE id = 1').get() as { deleted_at: number | null }).deleted_at).toBeNull()
     } finally {
       db.close()

@@ -108,7 +108,8 @@ export function registerOrganizeIpc(
     return {
       id: item.id, title: item.title, comment: item.comment, isPinned: !!item.is_pinned,
       assets: item.assets.map((asset) => ({
-        id: asset.id, name: asset.original_name, caption: asset.caption, hasThumbnail: !!asset.thumb_path,
+        id: asset.id, name: asset.original_name, caption: asset.caption, isPinned: !!asset.is_pinned,
+        hasThumbnail: !!asset.thumb_path,
         hasOrigin: asset.storage === 'linked' || !!asset.original_path
       }))
     }
@@ -146,6 +147,15 @@ export function registerOrganizeIpc(
     items.setAssetCaption(request.itemId, request.assetId, request.caption)
     notify(request.itemId)
   })
+  ipcMain.handle('group:pin-asset', (event, value: unknown) => {
+    validate(event)
+    const request = payload(value)
+    if (!id(request.itemId) || !id(request.assetId) || typeof request.pinned !== 'boolean') {
+      throw new Error('Invalid member pin request')
+    }
+    items.setAssetPinned(request.itemId, request.assetId, request.pinned)
+    notify(request.itemId)
+  })
   ipcMain.handle('stack:split', (event, value: unknown) => {
     validate(event)
     const request = payload(value)
@@ -171,11 +181,12 @@ export function registerOrganizeIpc(
     const selected = ids(request.assetIds)
     const item = items.get(request.itemId)
     if (!item || item.type !== type) throw new Error('Group not found')
-    if (item.is_pinned) {
+    if (item.is_pinned || selected.some((assetId) => item.assets?.some((asset) =>
+      asset.id === assetId && asset.is_pinned))) {
       const release = dock.hold()
       try {
         const answer = await dialog.showMessageBox(window, {
-          type: 'warning', title: 'Remove pinned items?', message: 'This group is pinned.',
+          type: 'warning', title: 'Remove pinned items?', message: 'This group or a selected member is pinned.',
           detail: `Remove the selected ${type === 'image' ? 'images' : 'files'}?`,
           buttons: ['Cancel', 'Remove'], defaultId: 0, cancelId: 0
         })

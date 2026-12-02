@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import initSql from '../db/migrations/001_init.sql?raw'
 import removeCodeSql from '../db/migrations/002_remove_code_items.sql?raw'
 import originalPathsSql from '../db/migrations/003_original_paths.sql?raw'
+import assetPinsSql from '../db/migrations/004_asset_pins.sql?raw'
 import { defaultDatabasePath, openDb } from '../db/connection'
 import { registerIpc } from './ipc'
 import { createTray } from './tray'
@@ -61,7 +62,7 @@ if (!app.requestSingleInstanceLock()) {
   app.whenReady().then(() => {
     let db
     try {
-      db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql, originalPathsSql])
+      db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql, originalPathsSql, assetPinsSql])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown database error'
       dialog.showErrorBox('Whelf could not open its database', message)

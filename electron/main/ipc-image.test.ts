@@ -38,7 +38,8 @@ describe('image copy fallback', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       mocks.root = root
       mocks.writeFiles.mockClear()
@@ -80,7 +81,8 @@ describe('image copy fallback', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const path = join(root, 'image.gif')
       writeFileSync(path, 'synthetic image')
@@ -131,7 +133,8 @@ describe('image copy fallback', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       const repo = new ItemsRepository(db)
       const item = repo.insertOrBump({ type: 'text', content: 'pinned', contentHash: 'pinned-delete' })
@@ -152,12 +155,43 @@ describe('image copy fallback', () => {
     }
   })
 
+  it('requires confirmation before deleting a group with a pinned member', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-pinned-member-delete-'))
+    const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
+    const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
+    const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    try {
+      const repo = new ItemsRepository(db)
+      const group = repo.insertOrBump({ type: 'image', contentHash: 'pinned-member-group', assets: ['one.png', 'two.png'].map((name, position) => ({
+        position, storage: 'linked', path: join(root, name), original_name: name, mime: null,
+        size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      })) })
+      repo.setAssetPinned(group.id, group.assets![0]!.id, true)
+      const window = new BrowserWindow()
+      registerIpc(db, window, new ClipboardCapture(db, window), () => 0n)
+      const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+      const remove = mocks.handlers.get('items:delete')!
+      mocks.notice.mockResolvedValueOnce({ response: 0 })
+      await expect(remove(event, [group.id])).resolves.toEqual([])
+      expect(repo.get(group.id)).not.toBeNull()
+      mocks.notice.mockResolvedValueOnce({ response: 1 })
+      await expect(remove(event, [group.id])).resolves.toEqual([group.id])
+      expect(repo.get(group.id)).toBeNull()
+    } finally {
+      db.close()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('uses the plain-text default without applying it to image items', async () => {
     const root = mkdtempSync(join(tmpdir(), 'whelf-plain-default-'))
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths])
+    const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
     try {
       mocks.writeText.mockClear()
       mocks.writeImage.mockClear()

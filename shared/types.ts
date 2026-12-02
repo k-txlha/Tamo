@@ -39,6 +39,7 @@ export interface StackAsset {
   id: number
   name: string
   caption: string | null
+  isPinned: boolean
   hasThumbnail: boolean
   hasOrigin: boolean
 }
@@ -66,6 +67,7 @@ export interface ItemAsset {
   height: number | null
   thumb_path: string | null
   caption: string | null
+  is_pinned?: number
 }
 
 export interface Item {

@@ -94,9 +94,9 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
     : item.type === 'color'
       ? 'Color Code'
       : item.type[0]!.toUpperCase() + item.type.slice(1)
-  const footerDetail = item.type === 'color'
+  const footerDetail = item.comment || (item.type === 'color'
     ? ''
-    : item.comment || item.title || item.language || (item.type === 'image' ? item.filename || 'Clipboard' : '')
+    : item.title || item.language || (item.type === 'image' ? item.filename || 'Clipboard' : ''))
   const primaryAction = cardPrimaryAction(item)
   const fileName = item.title || item.filename || 'File'
   const fileType = item.type === 'file' ? fileTypeLabel(item.filename, item.assetCount) : null
@@ -128,8 +128,11 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
       <CardContent item={item} />
       {item.type === 'file'
         ? <div className="file-footer">
-          {(showFileType || item.comment) && <div className="file-meta">{showFileType && <span className="type-file">{fileType}</span>}{item.comment && <span className="file-comment" title={item.comment}>{item.comment}</span>}</div>}
-          <div className="file-name-row"><strong title={fileName}>{fileName}</strong><time>{relativeTime(item.lastUsedAt)}</time></div>
+          {showFileType && <div className="file-meta"><span className="type-file">{fileType}</span></div>}
+          <div className="file-name-row">
+            <strong title={item.comment || fileName}>{item.comment || fileName}</strong>
+            <time>{relativeTime(item.lastUsedAt)}</time>
+          </div>
         </div>
         : <div className="file-footer category-footer">
           <div className="file-meta"><span className={`type-label type-${item.type}`}>{label}</span></div>

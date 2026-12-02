@@ -97,6 +97,7 @@ export interface WhelfApi {
   mergeStack: (ids: number[]) => Promise<void>
   mergeFileItems: (target: number, ids: number[]) => Promise<void>
   setStackCaption: (itemId: number, assetId: number, caption: string | null) => Promise<void>
+  pinGroupAsset: (itemId: number, assetId: number, pinned: boolean) => Promise<void>
   splitStack: (itemId: number, assetIds: number[]) => Promise<number[]>
   splitFileGroup: (itemId: number, assetIds: number[]) => Promise<number[]>
   removeStackImages: (itemId: number, assetIds: number[]) => Promise<string | null>

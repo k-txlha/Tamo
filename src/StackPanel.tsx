@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { FileOutput, Image, Trash2, X } from 'lucide-react'
+import { FileOutput, Image, Pin, Trash2, X } from 'lucide-react'
 import type { StackAsset, StackDetails } from '../shared/types'
 import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 import type { Theme } from '../shared/settings'
@@ -211,7 +211,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
           style={{ height: row.size, transform: `translateY(${row.start}px)` }}>
           {stack?.assets.slice(row.index * columns, row.index * columns + columns).map((asset) => {
             const Icon = kind === 'image' ? Image : fileIcon(asset.name, 1)
-            return <article className={`stack-card ${selected.has(asset.id) ? 'checked' : ''}`} key={asset.id}
+            return <article className={`stack-card ${kind === 'file' ? 'file' : ''} ${selected.has(asset.id) ? 'checked' : ''}`} key={asset.id}
               draggable={!busy} onMouseEnter={() => prepare(dragIds(asset.id))}
               onMouseDown={() => prepare(dragIds(asset.id))}
               onDragStart={(event) => {
@@ -240,12 +240,24 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
                 if (next.has(asset.id)) next.delete(asset.id); else next.add(asset.id)
                 return next
               })} />
+              <button type="button" className={`pin-action stack-pin ${asset.isPinned ? 'pinned' : ''}`}
+                draggable={false} disabled={busy}
+                aria-label={`${asset.isPinned ? 'Unpin' : 'Pin'} ${asset.name}`}
+                title={`${asset.isPinned ? 'Unpin' : 'Pin'} member`}
+                onMouseDown={(event) => event.stopPropagation()}
+                onDragStart={(event) => { event.preventDefault(); event.stopPropagation() }}
+                onClick={(event) => {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  action(() => window.whelf.pinGroupAsset(itemId, asset.id, !asset.isPinned))
+                }}><Pin size={14} fill={asset.isPinned ? 'currentColor' : 'none'} /></button>
               <div className="stack-card-content">{asset.hasThumbnail
                 ? <img src={`whelf://thumbnail/${asset.id}`} alt="" draggable={false} />
                 : <Icon size={40} aria-hidden="true" />}</div>
-              <div className="stack-card-meta"><span>{kind === 'image' || asset.hasThumbnail ? 'Image' : fileTypeLabel(asset.name, 1)}</span>
-                {asset.caption && <span title={asset.caption}>{asset.caption}</span>}</div>
-              <strong title={asset.name}>{asset.name}</strong>
+              <div className="stack-card-meta">
+                <span>{kind === 'image' || asset.hasThumbnail ? 'Image' : fileTypeLabel(asset.name, 1)}</span>
+              </div>
+              <strong title={asset.caption || asset.name}>{asset.caption || asset.name}</strong>
             </article>
           })}
         </div>)}

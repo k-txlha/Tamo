@@ -59,6 +59,7 @@ const whelf: WhelfApi = {
   mergeStack: (ids) => ipcRenderer.invoke('stack:merge', ids),
   mergeFileItems: (target, ids) => ipcRenderer.invoke('group:merge', { target, ids }),
   setStackCaption: (itemId, assetId, caption) => ipcRenderer.invoke('stack:caption', { itemId, assetId, caption }),
+  pinGroupAsset: (itemId, assetId, pinned) => ipcRenderer.invoke('group:pin-asset', { itemId, assetId, pinned }),
   splitStack: (itemId, assetIds) => ipcRenderer.invoke('stack:split', { itemId, assetIds }),
   splitFileGroup: (itemId, assetIds) => ipcRenderer.invoke('group:split', { itemId, assetIds }),
   removeStackImages: (itemId, assetIds) => ipcRenderer.invoke('stack:remove', { itemId, assetIds }),

@@ -13,7 +13,8 @@ function setup() {
   const migration = readFileSync(join(process.cwd(), 'electron/db/migrations/001_init.sql'), 'utf8')
   const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
   const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-  const db = openDb(databasePath, [migration, removeCode, originalPaths])
+  const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+  const db = openDb(databasePath, [migration, removeCode, originalPaths, assetPins])
   return {
     dir,
     db,
@@ -124,12 +125,14 @@ describe('ItemsRepository', () => {
       }))
       const hash = (values: string[]) => `file:${createHash('sha256').update(values.join('\0')).digest('hex')}`
       const group = context.repository.insertOrBump({ type: 'file', title: '3 files', contentHash: hash(paths), assets })
+      context.repository.setAssetPinned(group.id, group.assets![1]!.id, true)
       const originalAssets = context.repository.get(group.id)!.assets!
       const removal = context.repository.removeFileAssets(group.id, [originalAssets[1]!.id])
       expect(context.repository.get(group.id)!.assets!.map((asset) => asset.path)).toEqual([paths[0], paths[2]])
       expect(context.repository.get(group.id)!.content_hash).toBe(hash([paths[0]!, paths[2]!]))
       context.repository.undoImageRemoval(removal)
       expect(context.repository.get(group.id)!.assets).toEqual(originalAssets)
+      expect(context.repository.get(group.id)!.assets?.[1]?.is_pinned).toBe(1)
     } finally {
       context.cleanup()
     }
@@ -175,6 +178,30 @@ describe('ItemsRepository', () => {
       expect(context.repository.get(group.id)).toBeNull()
       expect(all.map((id) => context.repository.get(id)?.is_pinned)).toEqual([1, 1])
       expect(new Set([moved!, ...all].map((id) => context.repository.get(id)?.pin_order)).size).toBe(3)
+    } finally {
+      context.cleanup()
+    }
+  })
+
+  it('pins group members independently and carries their pin when moved out', () => {
+    const context = setup()
+    try {
+      const assets = ['one.txt', 'two.txt'].map((name, position) => ({
+        position, storage: 'linked' as const, path: join(context.dir, name), original_name: name,
+        mime: null, size_bytes: 0, sha256: null, width: null, height: null, thumb_path: null, caption: null
+      }))
+      const group = context.repository.insertOrBump({ type: 'file', contentHash: 'member-pin-group', assets })
+      const [pinnedAsset, otherAsset] = group.assets!
+      context.repository.setAssetPinned(group.id, pinnedAsset!.id, true)
+      expect(context.repository.get(group.id)?.assets?.map((asset) => asset.is_pinned)).toEqual([1, 0])
+
+      context.repository.insertOrBump({ type: 'text', content: 'temporary', contentHash: 'member-pin-temp' })
+      expect(context.repository.clear(null)).toEqual([expect.any(Number)])
+      expect(context.repository.get(group.id)).not.toBeNull()
+
+      const [moved] = context.repository.splitFiles(group.id, [pinnedAsset!.id])
+      expect(context.repository.get(moved!)?.is_pinned).toBe(1)
+      expect(context.repository.get(group.id)?.assets?.[0]?.id).toBe(otherAsset!.id)
     } finally {
       context.cleanup()
     }
@@ -305,7 +332,9 @@ describe('ItemsRepository', () => {
       const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
 
       const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-      const reopened = openDb(context.db.name, [migration, removeCode, originalPaths])
+
+      const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+      const reopened = openDb(context.db.name, [migration, removeCode, originalPaths, assetPins])
       try {
         expect(new ItemsRepository(reopened).search('answer', null)).toHaveLength(1)
       } finally {
@@ -589,7 +618,9 @@ describe('database compatibility', () => {
       const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
 
       const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-      expect(() => openDb(path, [migration, removeCode, originalPaths])).toThrow(
+
+      const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+      expect(() => openDb(path, [migration, removeCode, originalPaths, assetPins])).toThrow(
         version === 0 ? 'Unversioned database' : version === 1 ? 'Incompatible database schema' : 'Incompatible database version'
       )
 
