@@ -127,6 +127,14 @@ describe('clipboard capture', () => {
     expect(mocks.insert).toHaveBeenCalledOnce()
   })
 
+  it('does not capture empty, whitespace-only, or null-character text', async () => {
+    for (const text of ['', ' \t\r\n ', '\0', '\0 \n']) {
+      clipboardText(text)
+      await expect(capture().capture()).resolves.toBeNull()
+    }
+    expect(mocks.insert).not.toHaveBeenCalled()
+  })
+
   it('skips recognizable secrets without logging or storing them', async () => {
     clipboardText('password=example12345')
     await expect(capture().capture()).resolves.toBeNull()

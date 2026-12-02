@@ -141,7 +141,7 @@ export class ClipboardCapture {
     if (items[0]!.types.includes('text/plain')) {
       const blob = await items[0]!.getType('text/plain')
       const text = await blob.text()
-      if (!text) return null
+      if (!/[^\s\p{C}]/u.test(text)) return null
       if (Buffer.byteLength(text, 'utf8') > (options.textLimitBytes ?? 2 * 1024 * 1024)) return null
       if (preferences.skipSecrets && looksLikeSecret(text)) return null
       let html: string | undefined
