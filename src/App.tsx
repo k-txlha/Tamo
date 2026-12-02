@@ -9,6 +9,7 @@ import { fileIcon, fileTypeLabel } from './file-icon'
 import { colorValues } from './preview-utils'
 import { cardPrimaryAction } from './card-actions'
 import { selectionMergeMode } from './selection-actions'
+import { useHorizontalWheel } from './use-horizontal-wheel'
 import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
@@ -20,20 +21,6 @@ const categories = [
   { type: 'color', label: 'Colors', icon: Palette },
   { type: 'file', label: 'Files', icon: File }
 ] as const
-
-function useHorizontalWheel(ref: React.RefObject<HTMLElement | null>, enabled: boolean): void {
-  useEffect(() => {
-    const element = ref.current
-    if (!element || !enabled) return
-    const wheel = (event: WheelEvent): void => {
-      if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY) || element.scrollWidth <= element.clientWidth) return
-      event.preventDefault()
-      element.scrollBy({ left: event.deltaY * (event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? element.clientWidth : 1) })
-    }
-    element.addEventListener('wheel', wheel, { passive: false })
-    return () => element.removeEventListener('wheel', wheel)
-  }, [ref, enabled])
-}
 
 function relativeTime(timestamp: number): string {
   const minutes = Math.max(0, Math.floor((Date.now() - timestamp) / 60000))
@@ -871,7 +858,7 @@ export function App() {
 
   return <main className={`surface position-${status.position}`}>
     {status.state === 'indicator' && <div className="copy-indicator" aria-hidden="true"><Check size={14} /></div>}
-    <div className={`dock-shell ${visible ? 'visible' : ''}`} data-position={status.position}
+    <div className={`dock-shell ${visible ? 'visible' : ''} ${settingsOpen ? 'settings-open' : ''}`} data-position={status.position}
       onMouseEnter={() => window.whelf.setDockInteractive(true).catch(reportError)}
       onMouseLeave={() => window.whelf.setDockInteractive(false).catch(reportError)}>
       <svg className="flare flare-start" viewBox="0 0 24 24" aria-hidden="true"><path d="M0 0H24V24C24 10.75 13.25 0 0 0Z" /></svg>

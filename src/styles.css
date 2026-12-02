@@ -61,6 +61,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .dock-shell.visible .flare { opacity: 1; }
 .position-top .flare-start { top: 0; left: -24px; }
 .position-top .flare-end { top: 0; right: -24px; }
+.position-top .flare { display: none; }
 .position-left .flare-start { top: -24px; left: 0; transform: rotate(90deg); }
 .position-left .flare-end { bottom: -24px; left: 0; transform: rotate(90deg); }
 .position-right .flare-start { top: -24px; right: 0; transform: rotate(-90deg); }
@@ -260,25 +261,50 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .file-preview-icon { width: 128px; height: 128px; object-fit: contain; }
 .preview-confirm { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; border-radius: inherit; background: var(--overlay); }
 .preview-confirm strong { flex-basis: 100%; text-align: center; }
-.settings-panel { position: absolute; z-index: 8; inset: 6px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: 14px; background: var(--dock); }
+.settings-panel { position: absolute; z-index: 8; inset: 6px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 0; border-radius: 0; background: var(--dock); }
 .settings-header { display: flex; align-items: center; gap: 10px; min-width: 0; flex: none; font-size: 12px; }
 .settings-header strong { flex: none; text-transform: uppercase; }
 .settings-panel button, .settings-panel select, .settings-panel input:not([type="checkbox"]) { border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; background: var(--control); color: var(--foreground); font: inherit; }
-.settings-panel .settings-nav { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; border: 1px solid var(--border); border-radius: 10px; }
+.settings-open .dock-content { opacity: 1; }
+.settings-panel .settings-nav { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; border: 0; border-radius: 10px; }
 .settings-nav::-webkit-scrollbar { display: none; }
 .settings-panel .settings-nav button { flex: none; border: 0; border-radius: 8px; padding: 10px 12px; background: transparent; color: var(--toolbar-text); font-size: 11px; font-weight: 600; }
 .settings-panel .settings-nav button:hover, .settings-panel .settings-nav button.active { background: var(--toolbar-active); color: var(--toolbar-active-text); }
 .settings-panel .settings-close { display: grid; place-items: center; flex: none; width: 32px; height: 32px; margin-left: auto; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--toolbar-text); }
 .settings-panel .settings-close:hover { background: var(--toolbar); }
 .settings-panel button:disabled, .settings-panel input:disabled, .settings-panel select:disabled { opacity: .5; }
-.settings-columns { display: flex; flex: 1; min-height: 0; gap: 10px; overflow-x: auto; scrollbar-color: #444 transparent; scrollbar-width: thin; }
-.settings-column { display: flex; flex: 0 0 235px; flex-direction: column; gap: 6px; padding: 8px; border-radius: 9px; background: var(--card); overflow-y: auto; scrollbar-color: #444 transparent; scrollbar-width: thin; font-size: 11px; }
-.settings-column h2 { margin: 3px 0; font-size: 12px; }
-.settings-column label:not(.settings-toggle) { display: flex; flex-direction: column; gap: 3px; }
-.settings-column small { color: var(--muted); line-height: 1.35; }
-.settings-toggle { display: flex; align-items: center; gap: 6px; }
-.settings-toggle input { accent-color: var(--accent); }
+.settings-panel .settings-theme-select { width: 160px; max-width: 100%; align-self: flex-start; }
+.settings-panel .settings-reset-accent { align-self: flex-start; min-height: 24px; padding: 0 10px; }
+.settings-cards { display: grid; grid-auto-columns: minmax(235px, 1fr); grid-auto-flow: column; flex: 1; min-height: 0; gap: 10px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.settings-cards::-webkit-scrollbar { display: none; }
+.settings-card { display: flex; min-width: 0; min-height: 0; flex-direction: column; gap: 8px; overflow: hidden; padding: 10px; border-radius: 12px; background: var(--card); font-size: 11px; }
+.settings-card-header { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: 3px; }
+.settings-card-header small { color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.settings-card-header h2 { margin: 0; font-size: 13px; }
+.settings-card-header p { display: -webkit-box; overflow: hidden; margin: 0; color: var(--secondary); line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.settings-card-controls { display: flex; flex: 1; min-height: 0; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 5px; }
+.settings-card-controls > small { color: var(--muted); line-height: 1.4; }
+.settings-card-controls > label:not(.settings-toggle) { display: flex; flex-direction: column; gap: 3px; }
+.settings-card-controls > label:not(.settings-toggle) input:not([type="checkbox"]), .settings-card-controls select, .settings-card-controls button { min-height: 26px; }
+.settings-toggle { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.settings-toggle input { position: relative; flex: none; width: 34px; height: 18px; margin: 0; appearance: none; border: 0; border-radius: 999px; background: var(--control); cursor: pointer; transition: background 120ms ease; }
+.settings-toggle input::before { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--foreground); content: ""; transition: transform 120ms ease; }
+.settings-toggle input:checked { background: var(--accent); }
+.settings-toggle input:checked::before { transform: translateX(16px); background: #fff; }
+.settings-toggle input:disabled { opacity: .5; cursor: not-allowed; }
+.settings-choice-row { display: flex; flex-wrap: nowrap; gap: 8px; }
+.settings-panel .settings-choice-row button { flex: 1; min-width: 0; min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: var(--control); color: var(--toolbar-text); font-weight: 600; white-space: nowrap; }
+.settings-panel .settings-choice-row button:hover, .settings-panel .settings-choice-row button.selected { background: var(--toolbar-active); color: var(--toolbar-active-text); }
+:root[data-theme="light"] .settings-toggle input::before { background: #fff; }
 :root[data-theme="light"] .context-menu .destructive { color: #aa2222; }
+@media (max-height: 300px) {
+  .settings-card-header p { display: -webkit-box; font-size: 9px; line-height: 1.15; }
+  .settings-card { gap: 8px; padding: 8px; }
+  .settings-card-controls { gap: 4px; }
+  .settings-card-controls > label:not(.settings-toggle) { font-size: 10px; }
+  .settings-card-controls > label:not(.settings-toggle) input:not([type="checkbox"]),
+  .settings-card-controls select, .settings-card-controls button { min-height: 23px; }
+}
 @media (max-width: 720px) {
   .position-left .preview, .position-right .preview { left: 0; right: auto; width: 100%; }
 }

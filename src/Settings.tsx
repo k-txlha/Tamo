@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Preferences, SettingsInfo, Theme } from '../shared/settings'
 import type { DockPosition } from '../shared/types'
+import { useHorizontalWheel } from './use-horizontal-wheel'
 
-const sections = ['General', 'Dock', 'Appearance', 'Storage', 'Privacy'] as const
+const sections = ['Behaviour', 'Position', 'Appearance'] as const
 type Section = typeof sections[number]
 
 function NumberSetting({ label, value, min, max, disabled, revision, onSave }: {
@@ -31,8 +32,21 @@ function NumberSetting({ label, value, min, max, disabled, revision, onSave }: {
 function Toggle({ label, checked, disabled, onChange }: {
   label: string; checked: boolean; disabled: boolean; onChange: (value: boolean) => void
 }) {
-  return <label className="settings-toggle"><input type="checkbox" checked={checked} disabled={disabled}
-    onChange={(event) => onChange(event.target.checked)} />{label}</label>
+  return <label className="settings-toggle">{label}<input type="checkbox" checked={checked} disabled={disabled}
+    onChange={(event) => onChange(event.target.checked)} /></label>
+}
+
+function SettingCard({ eyebrow, title, description, children }: {
+  eyebrow: string; title: string; description: string; children: React.ReactNode
+}) {
+  return <article className="settings-card">
+    <header className="settings-card-header">
+      <small>{eyebrow}</small>
+      <h2>{title}</h2>
+      <p>{description}</p>
+    </header>
+    <div className="settings-card-controls">{children}</div>
+  </article>
 }
 
 export function Settings({ info, position, onInfo, onClose, onError }: {
@@ -49,8 +63,9 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
   const [revision, setRevision] = useState(0)
   const [excluded, setExcluded] = useState(preferences.excludedApps.join(', '))
   const [notice, setNotice] = useState('')
-  const [section, setSection] = useState<Section>('General')
-  const columns = useRef<HTMLDivElement>(null)
+  const [section, setSection] = useState<Section>('Behaviour')
+  const cards = useRef<HTMLDivElement>(null)
+  useHorizontalWheel(cards, true)
   useEffect(() => setExcluded(preferences.excludedApps.join(', ')), [preferences.excludedApps])
   const run = async (operation: () => Promise<void>): Promise<void> => {
     if (active.current) { onError(new Error('Wait for the current settings change to finish')); return }
@@ -82,147 +97,169 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
   }
   const pauseValue = preferences.pausedUntil === -1 ? 'indefinite'
     : preferences.pausedUntil !== null && preferences.pausedUntil > Date.now() ? 'timed' : 'active'
-  const jumpToSection = (next: Section): void => {
-    const container = columns.current
-    const target = container?.querySelector<HTMLElement>(`[data-section="${next}"]`)
-    if (!container || !target) return
-    container.scrollLeft += target.getBoundingClientRect().left - container.getBoundingClientRect().left
-    setSection(next)
-  }
   return <section className="settings-panel" aria-label="Settings">
     <header className="settings-header">
-      <strong>Whelf Settings</strong>
-      <nav className="settings-nav" aria-label="Settings sections">
-        {sections.map((name) => <button key={name} className={section === name ? 'active' : ''}
-          onClick={() => jumpToSection(name)}>{name}</button>)}
+      <strong>Settings</strong>
+      <nav className="settings-nav" role="tablist" aria-label="Settings sections">
+        {sections.map((name) => <button key={name} type="button" role="tab"
+          aria-selected={section === name} className={section === name ? 'active' : ''}
+          onClick={() => setSection(name)}>{name}</button>)}
       </nav>
       <button className="settings-close" onClick={onClose} aria-label="Close settings" title="Close settings"><X size={17} /></button>
     </header>
-    <div className="settings-columns" ref={columns}>
-      <div className="settings-column" data-section="General">
-        <h2>General</h2>
-        <Toggle label="Start with Windows" checked={preferences.startWithWindows}
-          disabled={busy || !info.canStartWithWindows} onChange={(value) => save({ startWithWindows: value })} />
-        {!info.canStartWithWindows && <small>Available in the installed app.</small>}
-        <label>Click action<select disabled={busy} value={preferences.clickAction}
-          onChange={(event) => save({ clickAction: event.target.value === 'copy' ? 'copy' : 'paste' })}>
-          <option value="paste">Paste</option><option value="copy">Copy only</option>
-        </select></label>
-        <Toggle label="Paste plain text by default" checked={preferences.pastePlain} disabled={busy}
-          onChange={(value) => save({ pastePlain: value })} />
-        <Toggle label="Reopen on all items" checked={preferences.reopenAll} disabled={busy}
-          onChange={(value) => save({ reopenAll: value })} />
-      </div>
-      <div className="settings-column" data-section="Dock">
-        <h2>Dock</h2>
-        <label>Dock position<select disabled={busy} value={position} onChange={(event) => {
-          const value = event.target.value
-          if (value === 'top' || value === 'left' || value === 'right') {
-            void run(() => window.whelf.setDockPosition(value))
-          }
-        }}><option value="top">Top edge</option><option value="left">Left edge</option><option value="right">Right edge</option></select></label>
-        <label>Global shortcut<button disabled={busy} onClick={() => setRecording(true)} onKeyDown={saveShortcut}>
-          {recording ? 'Press a shortcut (Esc cancels)' : preferences.hotkey}</button></label>
-        <label>Display<select disabled={busy} value={preferences.displayId === null ? '' : String(preferences.displayId)}
-          onChange={(event) => save({ displayId: event.target.value ? Number(event.target.value) : null })}>
-          <option value="">Cursor display</option>
-          {preferences.displayId !== null && !info.displays.some((display) => display.id === preferences.displayId) &&
-            <option value={preferences.displayId}>Unavailable display (using cursor)</option>}
-          {info.displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}
-        </select></label>
-        <Toggle label="Open on edge hover" checked={preferences.edgeHover} disabled={busy}
-          onChange={(value) => save({ edgeHover: value })} />
-        <NumberSetting label="Hover delay (ms)" value={preferences.hoverDelay} min={0} max={10_000} disabled={busy} revision={revision}
-          onSave={(value) => save({ hoverDelay: value })} />
-        <Toggle label="Disable edge hover in fullscreen" checked={preferences.hideFullscreen} disabled={busy}
-          onChange={(value) => save({ hideFullscreen: value })} />
-        <Toggle label="Close after paste" checked={preferences.autoClose} disabled={busy}
-          onChange={(value) => save({ autoClose: value })} />
-        <Toggle label="Close on focus loss" checked={preferences.closeOnBlur} disabled={busy}
-          onChange={(value) => save({ closeOnBlur: value })} />
-        <Toggle label="Keep dock open" checked={preferences.keepOpen} disabled={busy}
-          onChange={(value) => save({ keepOpen: value })} />
-        <Toggle label="Copy indicator" checked={preferences.copyIndicator} disabled={busy}
-          onChange={(value) => save({ copyIndicator: value })} />
-      </div>
-      <div className="settings-column" data-section="Appearance">
-        <h2>Appearance</h2>
-        <label>Theme<select disabled={busy} value={preferences.theme}
-          onChange={(event) => save({ theme: event.target.value as Theme })}>
-          <option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
-          <option value="light">Light</option>
-        </select></label>
-        <label>Custom accent<input type="color" disabled={busy} value={preferences.accent ?? '#8b5cf6'}
-          onChange={(event) => save({ accent: event.target.value })} /></label>
-        <button disabled={busy} onClick={() => save({ accent: null })}>Use theme accent</button>
-      </div>
-      <div className="settings-column" data-section="Storage">
-        <h2>Storage</h2>
-        <label>Retention<select disabled={busy}
-          value={preferences.retentionDays === null ? 'never' : [1, 7, 30].includes(preferences.retentionDays) ? String(preferences.retentionDays) : 'custom'}
-          onChange={(event) => {
-            if (event.target.value === 'custom') return
-            save({ retentionDays: event.target.value === 'never' ? null : Number(event.target.value) })
+    <div className="settings-cards" ref={cards} role="tabpanel" aria-label={section}>
+      {section === 'Behaviour' && <>
+        <SettingCard eyebrow="Startup" title="Launch" description="Set startup and click behavior.">
+          <Toggle label="Start with Windows" checked={preferences.startWithWindows}
+            disabled={busy || !info.canStartWithWindows} onChange={(value) => save({ startWithWindows: value })} />
+          {!info.canStartWithWindows && <small>Available in the installed app.</small>}
+          <label>Click action<select disabled={busy} value={preferences.clickAction}
+            onChange={(event) => save({ clickAction: event.target.value === 'copy' ? 'copy' : 'paste' })}>
+            <option value="paste">Paste</option><option value="copy">Copy only</option>
+          </select></label>
+        </SettingCard>
+        <SettingCard eyebrow="Clipboard" title="Item actions" description="Choose paste format and reopening.">
+          <Toggle label="Paste plain text by default" checked={preferences.pastePlain} disabled={busy}
+            onChange={(value) => save({ pastePlain: value })} />
+          <Toggle label="Reopen on all items" checked={preferences.reopenAll} disabled={busy}
+            onChange={(value) => save({ reopenAll: value })} />
+        </SettingCard>
+        <SettingCard eyebrow="Access" title="Global shortcut" description="Set the shortcut used to open Whelf.">
+          <label>Global shortcut<button disabled={busy} onClick={() => setRecording(true)} onKeyDown={saveShortcut}>
+            {recording ? 'Press a shortcut (Esc cancels)' : preferences.hotkey}</button></label>
+        </SettingCard>
+        <SettingCard eyebrow="Visibility" title="Dock behavior" description="Choose when the dock closes or stays open.">
+          <Toggle label="Close after paste" checked={preferences.autoClose} disabled={busy}
+            onChange={(value) => save({ autoClose: value })} />
+          <Toggle label="Close on focus loss" checked={preferences.closeOnBlur} disabled={busy}
+            onChange={(value) => save({ closeOnBlur: value })} />
+          <Toggle label="Keep dock open" checked={preferences.keepOpen} disabled={busy}
+            onChange={(value) => save({ keepOpen: value })} />
+        </SettingCard>
+        <SettingCard eyebrow="History" title="Retention" description="Set how long unprotected items are kept.">
+          <label>Retention<select disabled={busy}
+            value={preferences.retentionDays === null ? 'never' : [1, 7, 30].includes(preferences.retentionDays) ? String(preferences.retentionDays) : 'custom'}
+            onChange={(event) => {
+              if (event.target.value === 'custom') return
+              save({ retentionDays: event.target.value === 'never' ? null : Number(event.target.value) })
+            }}>
+            <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
+            <option value="custom" disabled>Custom (use the field below)</option><option value="never">Never</option>
+          </select></label>
+          <NumberSetting label="Custom retention (days)" value={preferences.retentionDays ?? 7} min={1} max={36_500}
+            disabled={busy} revision={revision} onSave={(value) => save({ retentionDays: value })} />
+        </SettingCard>
+        <SettingCard eyebrow="History" title="Protected items" description="Keep comments and uploads during cleanup.">
+          <Toggle label="Keep commented items" checked={preferences.keepCommented} disabled={busy}
+            onChange={(value) => save({ keepCommented: value })} />
+          <Toggle label="Keep uploads" checked={preferences.keepUploads} disabled={busy}
+            onChange={(value) => save({ keepUploads: value })} />
+          <small>Limits protect pinned items only.</small>
+        </SettingCard>
+        <SettingCard eyebrow="History" title="Storage limits" description="Limit item count and managed storage.">
+          <NumberSetting label="Maximum history items" value={preferences.maxItems} min={1} disabled={busy} revision={revision}
+            onSave={(value) => save({ maxItems: value })} />
+          <NumberSetting label="Storage budget (MiB)" value={Math.max(1, Math.round(preferences.budgetBytes / 1_048_576))}
+            min={1} max={Math.floor(Number.MAX_SAFE_INTEGER / 1_048_576)} disabled={busy} revision={revision}
+            onSave={(value) => save({ budgetBytes: value * 1_048_576 })} />
+        </SettingCard>
+        <SettingCard eyebrow="Files" title="Copy size limit" description="Set the maximum local file size to copy.">
+          <NumberSetting label="Copy local files up to (MiB)" value={Math.max(1, Math.round(preferences.copyLimitBytes / 1_048_576))}
+            min={1} max={Math.floor(Number.MAX_SAFE_INTEGER / 1_048_576)} disabled={busy} revision={revision}
+            onSave={(value) => save({ copyLimitBytes: value * 1_048_576 })} />
+          <small>Browser-file drops also have a 100 MiB transfer limit.</small>
+        </SettingCard>
+        <SettingCard eyebrow="Data" title="Backups" description="Open, export, or restore Whelf data.">
+          <button disabled={busy} onClick={() => void run(() => window.whelf.openDataFolder())}>Open data folder</button>
+          <button disabled={busy} onClick={() => void run(async () => {
+            const path = await window.whelf.exportBackup()
+            if (path) setNotice(`Backup exported to ${path}`)
+          })}>Export backup</button>
+          <button disabled={busy} onClick={() => void run(async () => {
+            const result = await window.whelf.importBackup()
+            if (result) setNotice(`Imported ${result.imported}; kept ${result.conflicts} existing.${result.skippedCode ? ` Skipped ${result.skippedCode} unsupported code items.` : ''}`)
+          })}>Import backup</button>
+          {notice && <small role="status">{notice}</small>}
+        </SettingCard>
+        <SettingCard eyebrow="Privacy" title="Capture control" description="Pause clipboard capture temporarily.">
+          <label>Capture pause<select disabled={busy} value={pauseValue} onChange={(event) => {
+            const value = event.target.value
+            save({ pausedUntil: value === 'active' ? null : value === 'indefinite' ? -1
+              : Date.now() + (value === '15m' ? 15 : 60) * 60_000 })
           }}>
-          <option value="1">1 day</option><option value="7">7 days</option><option value="30">30 days</option>
-          <option value="custom" disabled>Custom (use the field below)</option><option value="never">Never</option>
-        </select></label>
-        <NumberSetting label="Custom retention (days)" value={preferences.retentionDays ?? 7} min={1} max={36_500}
-          disabled={busy} revision={revision} onSave={(value) => save({ retentionDays: value })} />
-        <Toggle label="Keep commented items" checked={preferences.keepCommented} disabled={busy}
-          onChange={(value) => save({ keepCommented: value })} />
-        <Toggle label="Keep uploads" checked={preferences.keepUploads} disabled={busy}
-          onChange={(value) => save({ keepUploads: value })} />
-        <small>Comment and upload protection applies to retention. Limits protect pinned items only.</small>
-        <NumberSetting label="Maximum history items" value={preferences.maxItems} min={1} disabled={busy} revision={revision}
-          onSave={(value) => save({ maxItems: value })} />
-        <NumberSetting label="Storage budget (MiB)" value={Math.max(1, Math.round(preferences.budgetBytes / 1_048_576))}
-          min={1} max={Math.floor(Number.MAX_SAFE_INTEGER / 1_048_576)} disabled={busy} revision={revision}
-          onSave={(value) => save({ budgetBytes: value * 1_048_576 })} />
-        <small>Counts live text and unique managed files and thumbnails. Physical disk use may differ while deleted files await cleanup; linked originals, database overhead and staging are excluded.</small>
-        <NumberSetting label="Copy local files up to (MiB)" value={Math.max(1, Math.round(preferences.copyLimitBytes / 1_048_576))}
-          min={1} max={Math.floor(Number.MAX_SAFE_INTEGER / 1_048_576)} disabled={busy} revision={revision}
-          onSave={(value) => save({ copyLimitBytes: value * 1_048_576 })} />
-        <small>Browser-file drops also have a 100 MiB transfer limit.</small>
-        <button disabled={busy} onClick={() => void run(() => window.whelf.openDataFolder())}>Open data folder</button>
-        <button disabled={busy} onClick={() => void run(async () => {
-          const path = await window.whelf.exportBackup()
-          if (path) setNotice(`Backup exported to ${path}`)
-        })}>Export backup</button>
-        <button disabled={busy} onClick={() => void run(async () => {
-          const result = await window.whelf.importBackup()
-          if (result) setNotice(`Imported ${result.imported}; kept ${result.conflicts} existing.${result.skippedCode ? ` Skipped ${result.skippedCode} unsupported code items.` : ''}`)
-        })}>Import backup</button>
-        {notice && <small role="status">{notice}</small>}
-      </div>
-      <div className="settings-column" data-section="Privacy">
-        <h2>Privacy</h2>
-        <label>Capture pause<select disabled={busy} value={pauseValue} onChange={(event) => {
-          const value = event.target.value
-          save({ pausedUntil: value === 'active' ? null : value === 'indefinite' ? -1
-            : Date.now() + (value === '15m' ? 15 : 60) * 60_000 })
-        }}>
-          <option value="active">Capture active</option>
-          {pauseValue === 'timed' && <option value="timed">Paused until {new Date(preferences.pausedUntil!).toLocaleTimeString()}</option>}
-          <option value="15m">Pause 15 minutes</option><option value="1h">Pause 1 hour</option>
-          <option value="indefinite">Pause until resumed</option>
-        </select></label>
-        <label>Excluded apps (executable names)<input value={excluded} disabled={busy}
-          placeholder="example.exe, other.exe" onChange={(event) => setExcluded(event.target.value)}
-          onBlur={() => {
-            const names = excluded.split(',').map((name) => name.trim()).filter(Boolean)
-            if (JSON.stringify(names) !== JSON.stringify(preferences.excludedApps)) save({ excludedApps: names })
-          }} /></label>
-        <Toggle label="Capture images" checked={preferences.captureImages} disabled={busy}
-          onChange={(value) => save({ captureImages: value })} />
-        <Toggle label="Capture files" checked={preferences.captureFiles} disabled={busy}
-          onChange={(value) => save({ captureFiles: value })} />
-        <Toggle label="Skip likely secrets" checked={preferences.skipSecrets} disabled={busy}
-          onChange={(value) => save({ skipSecrets: value })} />
-        <small>Detection is imperfect and may miss secrets or skip harmless text.</small>
-        <Toggle label="Clear unpinned history on restart" checked={preferences.clearOnRestart} disabled={busy}
-          onChange={(value) => save({ clearOnRestart: value })} />
-      </div>
+            <option value="active">Capture active</option>
+            {pauseValue === 'timed' && <option value="timed">Paused until {new Date(preferences.pausedUntil!).toLocaleTimeString()}</option>}
+            <option value="15m">Pause 15 minutes</option><option value="1h">Pause 1 hour</option>
+            <option value="indefinite">Pause until resumed</option>
+          </select></label>
+        </SettingCard>
+        <SettingCard eyebrow="Privacy" title="Excluded apps" description="Ignore content from selected apps.">
+          <label>Executable names<input value={excluded} disabled={busy}
+            placeholder="example.exe, other.exe" onChange={(event) => setExcluded(event.target.value)}
+            onBlur={() => {
+              const names = excluded.split(',').map((name) => name.trim()).filter(Boolean)
+              if (JSON.stringify(names) !== JSON.stringify(preferences.excludedApps)) save({ excludedApps: names })
+            }} /></label>
+        </SettingCard>
+        <SettingCard eyebrow="Privacy" title="Capture types" description="Choose which content types to save.">
+          <Toggle label="Capture images" checked={preferences.captureImages} disabled={busy}
+            onChange={(value) => save({ captureImages: value })} />
+          <Toggle label="Capture files" checked={preferences.captureFiles} disabled={busy}
+            onChange={(value) => save({ captureFiles: value })} />
+        </SettingCard>
+        <SettingCard eyebrow="Privacy" title="Sensitive content" description="Skip likely secrets and clear history on restart.">
+          <Toggle label="Skip likely secrets" checked={preferences.skipSecrets} disabled={busy}
+            onChange={(value) => save({ skipSecrets: value })} />
+          <small>Detection is imperfect and may miss secrets or skip harmless text.</small>
+          <Toggle label="Clear unpinned history on restart" checked={preferences.clearOnRestart} disabled={busy}
+            onChange={(value) => save({ clearOnRestart: value })} />
+        </SettingCard>
+      </>}
+      {section === 'Position' && <>
+        <SettingCard eyebrow="Placement" title="Edge placement" description="Choose the screen edge for the dock.">
+          <div className="settings-choice-row">
+            {(['left', 'top', 'right'] as const).map((value) => <button key={value} type="button"
+              className={position === value ? 'selected' : ''} disabled={busy}
+              onClick={() => void run(() => window.whelf.setDockPosition(value))}>
+              {value[0]!.toUpperCase()}{value.slice(1)}
+            </button>)}
+          </div>
+        </SettingCard>
+        <SettingCard eyebrow="Display monitor" title="Display screen" description="Choose which display shows Whelf.">
+          <label>Display<select disabled={busy} value={preferences.displayId === null ? '' : String(preferences.displayId)}
+            onChange={(event) => save({ displayId: event.target.value ? Number(event.target.value) : null })}>
+            <option value="">Cursor display</option>
+            {preferences.displayId !== null && !info.displays.some((display) => display.id === preferences.displayId) &&
+              <option value={preferences.displayId}>Unavailable display (using cursor)</option>}
+            {info.displays.map((display) => <option key={display.id} value={display.id}>{display.label}</option>)}
+          </select></label>
+        </SettingCard>
+        <SettingCard eyebrow="Location hint" title="Edge activation" description="Open the dock when you reach its edge.">
+          <Toggle label="Open on edge hover" checked={preferences.edgeHover} disabled={busy}
+            onChange={(value) => save({ edgeHover: value })} />
+          <NumberSetting label="Hover delay (ms)" value={preferences.hoverDelay} min={0} max={10_000} disabled={busy} revision={revision}
+            onSave={(value) => save({ hoverDelay: value })} />
+        </SettingCard>
+        <SettingCard eyebrow="Top edge" title="Fullscreen behavior" description="Avoid edge activation over fullscreen apps.">
+          <Toggle label="Disable edge hover in fullscreen" checked={preferences.hideFullscreen} disabled={busy}
+            onChange={(value) => save({ hideFullscreen: value })} />
+        </SettingCard>
+      </>}
+      {section === 'Appearance' && <>
+        <SettingCard eyebrow="Theme" title="Color theme" description="Choose theme and accent colors.">
+          <select aria-label="Theme" className="settings-theme-select" disabled={busy} value={preferences.theme}
+            onChange={(event) => save({ theme: event.target.value as Theme })}>
+            <option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
+            <option value="light">Light</option>
+          </select>
+          {preferences.accent !== null && <button className="settings-reset-accent" disabled={busy}
+            onClick={() => save({ accent: null })}>Use theme accent</button>}
+        </SettingCard>
+        <SettingCard eyebrow="Feedback" title="Indicators" description="Show feedback after copying.">
+          <Toggle label="Show copy indicator" checked={preferences.copyIndicator} disabled={busy}
+            onChange={(value) => save({ copyIndicator: value })} />
+        </SettingCard>
+      </>}
     </div>
   </section>
 }
