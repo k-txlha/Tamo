@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { FileOutput, Image, Pin, Trash2, X } from 'lucide-react'
-import type { StackAsset, StackDetails } from '../shared/types'
+import type { DragPreviewBounds, StackAsset, StackDetails } from '../shared/types'
 import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 import type { Theme } from '../shared/settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
@@ -15,7 +15,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   onError: (reason: unknown) => void
   onRemoved: (token: string, count: number) => void
   onChanged: () => void
-  onNativeDrag: (token: string) => void
+  onNativeDrag: (token: string, preview: DragPreviewBounds) => void
   onPreview: (assetId: number) => void
   theme?: Theme
   accent?: string | null
@@ -227,7 +227,8 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
                 }
                 cached.current = null
                 setMessage('')
-                onNativeDrag(ready.token)
+                const bounds = event.currentTarget.getBoundingClientRect()
+                onNativeDrag(ready.token, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height })
               }}
               onContextMenu={(event) => {
                 event.preventDefault()

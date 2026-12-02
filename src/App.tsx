@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Braces, Check, Clipboard, File, Image, Link, Palette, Pin, Plus, Search, Settings as SettingsIcon, Trash2, Type, X } from 'lucide-react'
-import type { DockStatus, ItemCard, ItemType } from '../shared/types'
+import type { DockStatus, DragPreviewBounds, ItemCard, ItemType } from '../shared/types'
 import type { SettingsInfo } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
@@ -663,12 +663,12 @@ export function App() {
       setAnchorId(null)
     }).catch(reportError)
   }, [mergeMode, selection, reportError])
-  const startNativeDrag = useCallback((token: string) => {
+  const startNativeDrag = useCallback((token: string, preview: DragPreviewBounds) => {
     if (nativeDragTimer.current) clearTimeout(nativeDragTimer.current)
     const sequence = ++nativeDragSequence.current
     nativeDrag.current = true
     setDropActive(false)
-    window.whelf.startDrag(token).catch((reason: unknown) => {
+    window.whelf.startDrag(token, preview).catch((reason: unknown) => {
       if (sequence === nativeDragSequence.current) nativeDrag.current = false
       reportError(reason)
     }).finally(() => {
@@ -696,7 +696,8 @@ export function App() {
     } else {
       event.preventDefault()
       dragCache.current.delete(key)
-      startNativeDrag(drag.token)
+      const bounds = event.currentTarget.getBoundingClientRect()
+      startNativeDrag(drag.token, { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height })
     }
   }, [prepareIds, reportError, startNativeDrag])
   const startDrag = useCallback((event: React.DragEvent, item: ItemCard) => {

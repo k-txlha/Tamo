@@ -48,7 +48,7 @@ const whelf: WhelfApi = {
   },
   uploadFiles: () => ipcRenderer.invoke('ingest:upload'),
   prepareDrag: (ids, explicit, assetIds) => ipcRenderer.invoke('drag:prepare', { ids, explicit, assetIds }),
-  startDrag: (token) => ipcRenderer.invoke('drag:start', token),
+  startDrag: (token, preview) => ipcRenderer.invoke('drag:start', { token, preview }),
   markTextDragged: (id) => ipcRenderer.invoke('drag:text-used', id),
   listCardIds: (query) => ipcRenderer.invoke('cards:all-ids', query),
   pinItems: (ids, pinned) => ipcRenderer.invoke('items:pin-many', { ids, pinned }),

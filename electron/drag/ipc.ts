@@ -4,6 +4,7 @@ import { mkdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join, normalize } from 'node:path'
 import { app, dialog, ipcMain, nativeImage, type BrowserWindow, type IpcMainInvokeEvent, type NativeImage } from 'electron'
 import type Database from 'better-sqlite3'
+import type { DragPreviewBounds } from '../../shared/types'
 import { ItemsRepository } from '../db/items.repo'
 import type { DockController } from '../main/dock'
 import { IngestService } from './ingest'
@@ -18,6 +19,46 @@ interface DroppedFile {
 
 function validId(id: unknown): id is number {
   return Number.isSafeInteger(id) && Number(id) > 0
+}
+
+function validPreview(value: unknown): value is DragPreviewBounds {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const bounds = value as Record<string, unknown>
+  return [bounds.x, bounds.y, bounds.width, bounds.height].every((part) =>
+    typeof part === 'number' && Number.isFinite(part)) &&
+    Number(bounds.width) > 0 && Number(bounds.height) > 0 &&
+    Number(bounds.width) <= 4096 && Number(bounds.height) <= 4096
+}
+
+function fitDragPreview(image: NativeImage): NativeImage {
+  const { width, height } = image.getSize()
+  if (width < 1 || height < 1) throw new Error('Captured drag card has invalid dimensions')
+  const scale = Math.min(1, 80 / width, 80 / height)
+  const fitted = scale === 1 ? image : image.resize({
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale))
+  })
+  const { width: fittedWidth, height: fittedHeight } = fitted.getSize()
+  const pixels = Buffer.from(fitted.toBitmap())
+  if (pixels.byteLength !== fittedWidth * fittedHeight * 4) {
+    throw new Error('Captured drag card has invalid bitmap data')
+  }
+  const radius = Math.min(6, Math.floor(Math.min(fittedWidth, fittedHeight) / 2))
+  for (let y = 0; y < fittedHeight; y++) {
+    for (let x = 0; x < fittedWidth; x++) {
+      const cornerX = x < radius ? radius - 0.5 : x >= fittedWidth - radius ? fittedWidth - radius - 0.5 : null
+      const cornerY = y < radius ? radius - 0.5 : y >= fittedHeight - radius ? fittedHeight - radius - 0.5 : null
+      if (cornerX === null || cornerY === null) continue
+      const distance = Math.hypot(x - cornerX, y - cornerY)
+      const coverage = Math.max(0, Math.min(1, radius - distance + 0.5))
+      if (coverage === 1) continue
+      const offset = (y * fittedWidth + x) * 4
+      for (let channel = 0; channel < 4; channel++) {
+        pixels[offset + channel] = Math.round(pixels[offset + channel]! * coverage)
+      }
+    }
+  }
+  return nativeImage.createFromBuffer(pixels, { width: fittedWidth, height: fittedHeight })
 }
 
 function idsFrom(value: unknown): number[] {
@@ -245,12 +286,16 @@ export function registerDragIpc(
       unlock()
     }
   })
-  ipcMain.handle('drag:start', (event, token: unknown) => {
+  ipcMain.handle('drag:start', async (event, value: unknown) => {
     validate(event)
-    if (typeof token !== 'string') throw new Error('Invalid drag token')
-    const entry = prepared.get(token)
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid drag request')
+    const request = value as { token?: unknown; preview?: unknown }
+    if (typeof request.token !== 'string') throw new Error('Invalid drag token')
+    if (request.preview !== undefined && !validPreview(request.preview)) throw new Error('Invalid drag preview')
+    const entry = prepared.get(request.token)
     if (!entry) throw new Error('Drag is no longer available')
-    const { drag, icon } = entry
+    const { drag } = entry
+    let icon = entry.icon
     if (!drag.paths.length || drag.ids.some((id) => !repository.get(id))) throw new Error('Drag is no longer available')
     if (drag.assetIds && drag.assetIds.some((assetId) =>
       !repository.get(drag.ids[0]!)?.assets?.some((asset) => asset.id === assetId))) {
@@ -264,11 +309,20 @@ export function registerDragIpc(
         throw error
       }
     }
-    prepared.delete(token)
+    prepared.delete(request.token)
     const release = dock.hold()
     clearTimeout(activeTimer)
     active = drag
     try {
+      try {
+        if (request.preview !== undefined) {
+          const preview = await event.sender.capturePage(request.preview)
+          if (preview.isEmpty()) throw new Error('Captured drag card is empty')
+          icon = fitDragPreview(preview)
+        }
+      } catch (error) {
+        console.warn('Could not capture the card for native dragging; using a file icon', error)
+      }
       event.sender.startDrag({ file: drag.paths[0]!, files: drag.paths, icon })
       if (!consumed.has(drag)) repository.markUsed(drag.ids)
     } finally {

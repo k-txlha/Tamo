@@ -1,4 +1,4 @@
-import type { CardsPage, DockPosition, DockStatus, Item, ItemInput, ItemType, StackDetails } from './types'
+import type { CardsPage, DockPosition, DockStatus, DragPreviewBounds, Item, ItemInput, ItemType, StackDetails } from './types'
 import type { Preferences, SettingsInfo, Theme } from './settings'
 
 export type ContextMenuIcon =
@@ -85,7 +85,7 @@ export interface WhelfApi {
   prepareDrag: (ids: number[], explicit: boolean, assetIds?: number[]) => Promise<
     { needsAction: true } | { needsAction: false; token: string; text: string | null; url: string | null }
   >
-  startDrag: (token: string) => Promise<void>
+  startDrag: (token: string, preview: DragPreviewBounds) => Promise<void>
   markTextDragged: (id: number) => Promise<void>
   onDragInvalidated: (callback: (token: string) => void) => () => void
   listCardIds: (query: { type: ItemType | null; search: string }) => Promise<number[]>

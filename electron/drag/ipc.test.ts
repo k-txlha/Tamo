@@ -12,6 +12,20 @@ const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (event: unknown, ...args: unknown[]) => unknown>(),
   send: vi.fn(),
   startDrag: vi.fn((_options: { files: string[] }) => {}),
+  capturePage: vi.fn(async (_bounds: { x: number; y: number; width: number; height: number }) => mocks.dragPreview),
+  dragPreview: {
+    isEmpty: () => false,
+    getSize: () => ({ width: 240, height: 180 }),
+    toBitmap: () => Buffer.alloc(240 * 180 * 4, 255),
+    resize: vi.fn(() => mocks.resizedPreview)
+  },
+  resizedPreview: {
+    isEmpty: () => false,
+    getSize: () => ({ width: 80, height: 60 }),
+    toBitmap: () => Buffer.alloc(80 * 60 * 4, 255)
+  },
+  roundedPreview: { isEmpty: () => false },
+  roundedPixels: null as Buffer | null,
   fileIcon: { isEmpty: () => false },
   fallbackIcon: {},
   getFileIcon: vi.fn(async () => mocks.fileIcon),
@@ -20,13 +34,16 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({
   BrowserWindow: class {
-    webContents = { mainFrame: {}, send: mocks.send, startDrag: mocks.startDrag }
+    webContents = { mainFrame: {}, send: mocks.send, startDrag: mocks.startDrag, capturePage: mocks.capturePage }
     setIgnoreMouseEvents() {}
     on() {}
   },
   ipcMain: { handle: (name: string, handler: (event: unknown, ...args: unknown[]) => unknown) => mocks.handlers.set(name, handler) },
   nativeImage: {
-    createFromBuffer: () => mocks.fallbackIcon,
+    createFromBuffer: (pixels: Buffer) => {
+      mocks.roundedPixels = pixels
+      return mocks.roundedPreview
+    },
     createThumbnailFromPath: async () => ({ isEmpty: () => false, toPNG: () => Buffer.from('thumbnail') })
   },
   dialog: { showOpenDialog: mocks.showOpenDialog }, screen: {}, app: { getFileIcon: mocks.getFileIcon }, clipboard: {}
@@ -110,6 +127,7 @@ describe('drag IPC', () => {
     try {
       mocks.send.mockClear()
       mocks.startDrag.mockClear()
+      mocks.capturePage.mockClear()
       const window = new BrowserWindow()
       const dock = new DockController(window, 'top', () => {}, () => {})
       registerDragIpc(db, window, dock, root)
@@ -127,13 +145,20 @@ describe('drag IPC', () => {
         tokens.push(result.token)
       }
       expect(mocks.send).toHaveBeenCalledWith('drag:invalidated', tokens[0])
-      expect(() => mocks.handlers.get('drag:start')!(event, tokens[0])).toThrow('Drag is no longer available')
+      const bounds = { x: 30, y: 20, width: 180, height: 140 }
+      await expect(mocks.handlers.get('drag:start')!(event, { token: tokens[0], preview: bounds }))
+        .rejects.toThrow('Drag is no longer available')
       expect(repository.list(null).every((item) => item.use_count === 0)).toBe(true)
-      mocks.handlers.get('drag:start')!(event, tokens[6])
+      await mocks.handlers.get('drag:start')!(event, { token: tokens[6], preview: bounds })
       expect(repository.list(null).filter((item) => item.use_count === 1)).toHaveLength(1)
       const payload = mocks.startDrag.mock.calls[0]?.[0] as { files: string[] }
+      expect(mocks.capturePage).toHaveBeenCalledWith(bounds)
+      expect(mocks.dragPreview.resize).toHaveBeenCalledWith({ width: 80, height: 60 })
       expect(mocks.getFileIcon).toHaveBeenCalledWith(payload.files[0], { size: 'large' })
-      expect(mocks.startDrag.mock.calls[0]?.[0]).toMatchObject({ icon: mocks.fileIcon })
+      expect(mocks.startDrag.mock.calls[0]?.[0]).toMatchObject({ icon: mocks.roundedPreview })
+      expect(mocks.roundedPixels).not.toBeNull()
+      expect(mocks.roundedPixels?.[(0 * 80 + 0) * 4 + 3]).toBe(0)
+      expect(mocks.roundedPixels?.[(30 * 80 + 40) * 4 + 3]).toBe(255)
       await expect(mocks.handlers.get('ingest:files')!(event, {
         files: payload.files.map((path) => ({ path, name: 'file-6.txt', bytes: null })),
         target: null, stack: false
@@ -145,7 +170,7 @@ describe('drag IPC', () => {
         const fallback = await mocks.handlers.get('drag:prepare')!(event, {
           ids: [repository.list(null)[0]!.id], explicit: false
         }) as { token: string }
-        mocks.handlers.get('drag:start')!(event, fallback.token)
+        await mocks.handlers.get('drag:start')!(event, { token: fallback.token })
         expect(mocks.startDrag.mock.calls[1]?.[0]).toMatchObject({ icon: mocks.fallbackIcon })
         expect(warn).toHaveBeenCalledWith('Could not load a file icon for native dragging; using a generic icon')
       } finally {
@@ -217,7 +242,7 @@ describe('drag IPC', () => {
           target: target.id, stack: false
         }) as Promise<unknown>
       })
-      mocks.handlers.get('drag:start')!(event, prepared.token)
+      await mocks.handlers.get('drag:start')!(event, { token: prepared.token })
       expect(dropped).toBeDefined()
       await dropped
       expect(repository.list(null)).toHaveLength(1)

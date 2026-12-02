@@ -58,8 +58,18 @@ describe('organization IPC', () => {
       const pinAsset = mocks.handlers.get('group:pin-asset')!
       expect(() => pinAsset(event, { itemId: stack.id, assetId: result.assets[0]!.id, pinned: 'yes' }))
         .toThrow('Invalid member pin request')
+      pinAsset(event, { itemId: stack.id, assetId: result.assets[1]!.id, pinned: true })
+      expect(getStack(event, stack.id)).toMatchObject({
+        assets: [{ name: 'b.png', isPinned: true }, { name: 'a.png', isPinned: false }]
+      })
       pinAsset(event, { itemId: stack.id, assetId: result.assets[0]!.id, pinned: true })
-      expect(getStack(event, stack.id)).toMatchObject({ assets: [{ isPinned: true }, { isPinned: false }] })
+      expect(getStack(event, stack.id)).toMatchObject({
+        assets: [{ name: 'a.png', isPinned: true }, { name: 'b.png', isPinned: true }]
+      })
+      pinAsset(event, { itemId: stack.id, assetId: result.assets[1]!.id, pinned: false })
+      expect(getStack(event, stack.id)).toMatchObject({
+        assets: [{ name: 'a.png', isPinned: true }, { name: 'b.png', isPinned: false }]
+      })
       repo.update(stack.id, { comment: null })
       expect(getStack(event, stack.id)).toMatchObject({ comment: null })
     } finally {

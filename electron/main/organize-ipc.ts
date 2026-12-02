@@ -107,11 +107,13 @@ export function registerOrganizeIpc(
     if (item.type !== type || !item.assets?.length) throw new Error('Group not found')
     return {
       id: item.id, title: item.title, comment: item.comment, isPinned: !!item.is_pinned,
-      assets: item.assets.map((asset) => ({
-        id: asset.id, name: asset.original_name, caption: asset.caption, isPinned: !!asset.is_pinned,
-        hasThumbnail: !!asset.thumb_path,
-        hasOrigin: asset.storage === 'linked' || !!asset.original_path
-      }))
+      assets: [...item.assets]
+        .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || a.position - b.position)
+        .map((asset) => ({
+          id: asset.id, name: asset.original_name, caption: asset.caption, isPinned: !!asset.is_pinned,
+          hasThumbnail: !!asset.thumb_path,
+          hasOrigin: asset.storage === 'linked' || !!asset.original_path
+        }))
     }
   }
   ipcMain.handle('stack:get', (event, value: unknown) => getGroup(event, value, 'image'))

@@ -188,6 +188,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .context-menu-window { width: 100%; height: 100%; overflow: hidden; }
 .context-menu-popup { position: relative; inset: auto; width: 100%; height: 100%; min-width: 0; max-height: 100%; }
 .label-popup-window { width: 100%; height: 100%; overflow: hidden; }
+.context-menu-popup, .label-popup { box-shadow: none; }
 .context-menu::-webkit-scrollbar { display: none; }
 .context-menu button { display: flex; align-items: center; gap: 12px; flex: none; min-height: 36px; text-align: left; padding: 8px 10px; border: 0; border-radius: 9px; background: transparent; font-size: 12px; }
 .context-menu button:hover { background: var(--control-hover); }

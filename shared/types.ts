@@ -10,6 +10,13 @@ export interface DockStatus {
   mode: DockMode
 }
 
+export interface DragPreviewBounds {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export interface ItemCard {
   id: number
   type: ItemType
