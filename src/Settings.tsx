@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { Settings as SettingsIcon, X } from 'lucide-react'
 import type { Preferences, SettingsInfo, Theme } from '../shared/settings'
 import type { DockPosition } from '../shared/types'
 import { useHorizontalWheel } from './use-horizontal-wheel'
@@ -65,7 +65,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
   const [notice, setNotice] = useState('')
   const [section, setSection] = useState<Section>('Behaviour')
   const cards = useRef<HTMLDivElement>(null)
-  useHorizontalWheel(cards, true)
+  useHorizontalWheel(cards, position === 'top')
   useEffect(() => setExcluded(preferences.excludedApps.join(', ')), [preferences.excludedApps])
   const run = async (operation: () => Promise<void>): Promise<void> => {
     if (active.current) { onError(new Error('Wait for the current settings change to finish')); return }
@@ -99,7 +99,9 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
     : preferences.pausedUntil !== null && preferences.pausedUntil > Date.now() ? 'timed' : 'active'
   return <section className="settings-panel" aria-label="Settings">
     <header className="settings-header">
-      <strong>Settings</strong>
+      {position === 'top'
+        ? <strong>Settings</strong>
+        : <span className="settings-title-icon" role="img" aria-label="Settings"><SettingsIcon size={17} /></span>}
       <nav className="settings-nav" role="tablist" aria-label="Settings sections">
         {sections.map((name) => <button key={name} type="button" role="tab"
           aria-selected={section === name} className={section === name ? 'active' : ''}

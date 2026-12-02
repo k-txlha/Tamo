@@ -199,6 +199,9 @@ export function App() {
   const mergeDrag = useRef<number[] | null>(null)
   const overlayWasOpen = useRef(false)
   const side = status.position !== 'top'
+  const paused = settingsInfo?.preferences.pausedUntil === -1 ||
+    (settingsInfo?.preferences.pausedUntil !== null && settingsInfo?.preferences.pausedUntil !== undefined &&
+      settingsInfo.preferences.pausedUntil > Date.now())
   const canUseItems = search === debouncedSearch && !loading
   const mergeMode = selectionMergeMode(type, selection.size,
     items.filter((item) => selection.has(item.id)).map((item) => item.type))
@@ -886,10 +889,8 @@ export function App() {
           }
         }}>
         <div className="dock-content">
-          <header className="header">
-            {settingsInfo && (settingsInfo.preferences.pausedUntil === -1 ||
-              (settingsInfo.preferences.pausedUntil !== null && settingsInfo.preferences.pausedUntil > Date.now())) &&
-              <span className="pause-indicator" role="status">Paused</span>}
+          <header className={`header ${side ? 'edge-header' : ''} ${selection.size ? 'has-selection' : ''} ${paused ? 'is-paused' : ''}`}>
+            {paused && <span className="pause-indicator" role="status">Paused</span>}
             <div className="categories" ref={categoriesRef} role="tablist" aria-label="Item categories">
               {categories.map(({ type: category, label, icon: Icon }) =>
                 <button key={label} role="tab" aria-selected={type === category} title={label} aria-label={label}
@@ -911,14 +912,14 @@ export function App() {
               {search && <button aria-label="Clear search" onClick={() => setSearch('')}><X size={14} /></button>}
               {!search && <kbd className="search-shortcut">Ctrl F</kbd>}
             </div>
-            <span className="count" title="Items in this view">{total}</span>
+            <span className="count" title={selection.size ? `${selection.size} selected` : 'Items in this view'}
+              aria-live={selection.size ? 'polite' : undefined}>{selection.size || total}</span>
             {selection.size === 0
               ? <button className="clear-action"
                 title={type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear all'}
                 onClick={clearItems}><Trash2 size={14} aria-hidden="true" />
                 {type ? `Clear ${categories.find((category) => category.type === type)?.label}` : 'Clear'}</button>
               : <div className="selection-toolbar" role="group" aria-label="Selected item actions">
-                <span aria-live="polite">{selection.size} selected</span>
                 {mergeMode && <button title={mergeMode === 'image-group' ? 'Create image group' : 'Create file group'}
                   aria-label={mergeMode === 'image-group' ? 'Merge selected into image group' : 'Merge selected into file group'}
                   onClick={mergeSelection}>
