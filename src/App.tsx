@@ -94,7 +94,9 @@ function ItemCardView({ item, selected, checked, disabled, isNew, side, action, 
     : item.type === 'color'
       ? 'Color Code'
       : item.type[0]!.toUpperCase() + item.type.slice(1)
-  const footerDetail = item.type === 'color' ? '' : item.comment || item.title || item.language
+  const footerDetail = item.type === 'color'
+    ? ''
+    : item.comment || item.title || item.language || (item.type === 'image' ? item.filename || 'Clipboard' : '')
   const primaryAction = cardPrimaryAction(item)
   const fileName = item.title || item.filename || 'File'
   const fileType = item.type === 'file' ? fileTypeLabel(item.filename, item.assetCount) : null
