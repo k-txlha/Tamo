@@ -1,10 +1,12 @@
 import { File, FileArchive, FileAudio, FileCode, FileSpreadsheet, FileText, FileVideo, Folder, Presentation } from 'lucide-react'
 
 export function fileTypeLabel(filename: string | null, count: number): string {
-  if (count > 1) return `${count} files`
+  if (count > 1) return `${count} Files`
   const dot = filename?.lastIndexOf('.') ?? -1
   const extension = dot > 0 ? filename?.slice(dot + 1) : undefined
-  return extension ? extension.toLowerCase() : 'File'
+  if (extension?.toLowerCase() === 'pdf') return 'PDF'
+  if (extension && ['doc', 'docx', 'odt', 'rtf'].includes(extension.toLowerCase())) return 'Docs'
+  return extension ? extension.toUpperCase() : 'File'
 }
 
 export function fileIcon(filename: string | null, count: number) {

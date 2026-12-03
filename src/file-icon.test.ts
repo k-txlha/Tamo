@@ -18,10 +18,12 @@ describe('file icons', () => {
   })
 
   it('labels file extensions and groups, with a fallback for files without an extension', () => {
-    expect(fileTypeLabel('report.PDF', 1)).toBe('pdf')
-    expect(fileTypeLabel('archive.tar.gz', 1)).toBe('gz')
-    expect(fileTypeLabel('file.longextensionname', 1)).toBe('longextensionname')
-    expect(fileTypeLabel('report.pdf', 3)).toBe('3 files')
+    expect(fileTypeLabel('report.PDF', 1)).toBe('PDF')
+    expect(fileTypeLabel('report.docx', 1)).toBe('Docs')
+    expect(fileTypeLabel('report.odt', 1)).toBe('Docs')
+    expect(fileTypeLabel('archive.tar.gz', 1)).toBe('GZ')
+    expect(fileTypeLabel('file.longextensionname', 1)).toBe('LONGEXTENSIONNAME')
+    expect(fileTypeLabel('report.pdf', 3)).toBe('3 Files')
     expect(fileTypeLabel('.gitignore', 1)).toBe('File')
     expect(fileTypeLabel('README', 1)).toBe('File')
     expect(fileTypeLabel('file.', 1)).toBe('File')

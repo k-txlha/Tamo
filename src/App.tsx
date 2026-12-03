@@ -14,7 +14,7 @@ import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 const Preview = lazy(() => import('./Preview').then((module) => ({ default: module.Preview })))
 
 const categories = [
-  { type: null, label: 'All items', icon: Clipboard },
+  { type: null, label: 'All Items', icon: Clipboard },
   { type: 'text', label: 'Text', icon: Type },
   { type: 'url', label: 'Links', icon: Link },
   { type: 'image', label: 'Images', icon: Image },
@@ -914,7 +914,7 @@ export function App() {
                       setType(category)
                     }
                   }}>
-                  <Icon size={16} />{category === null && <span>All</span>}</button>)}
+                  <Icon size={16} />{category === null && <span>All Items</span>}</button>)}
             </div>
             <div className="search-wrap"><Search size={16} aria-hidden="true" /><input ref={searchRef} value={search}
               maxLength={500} placeholder="Search history..." aria-label="Search history"

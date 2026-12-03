@@ -1,10 +1,10 @@
 :root {
-  font-family: "Segoe UI", sans-serif;
+  font-family: "Inter Variable", Inter, sans-serif;
   color: #fff;
   background: transparent;
   --dock: #000;
   --card: #141414;
-  --accent: #8b5cf6;
+  --accent: #4f8aff;
   --muted: rgba(255,255,255,.48);
   --toolbar: #111;
   --toolbar-text: #aaa;
@@ -12,23 +12,23 @@
   --toolbar-active-text: #161616;
   --foreground: #f5f5f5;
   --card-hover: #242424;
-  --card-checked: #30283e;
+  --card-checked: #1c2d45;
   --panel: #151515;
   --panel-content: #222;
   --control: #303030;
   --control-hover: #454545;
   --border: #555;
   --secondary: #aaa;
-  --type-url: #88c7ff;
-  --type-color: #f7bd78;
-  --type-file: #a4d5b3;
-  --type-image: #5eead4;
-  --type-text: #c4b5fd;
+  --type-url: #4F8AFF;
+  --type-color: #4F8AFF;
+  --type-file: #4F8AFF;
+  --type-image: #4F8AFF;
+  --type-text: #4F8AFF;
   --overlay: rgba(15,15,15,.88);
   --ease: cubic-bezier(.22,1,.36,1);
 }
-:root[data-theme="dark"] { --dock: #18181b; --card: #29292e; --panel: #222226; --panel-content: #303036; --control: #3c3c42; --control-hover: #515159; --toolbar: #303036; --card-hover: #38383e; --card-checked: #423b50; }
-:root[data-theme="light"] { --dock: #f7f7f8; --card: #fff; --accent: #6d28d9; --muted: #555; --foreground: #17171b; --secondary: #55555d; --toolbar: #e8e8ec; --toolbar-text: #53535a; --toolbar-active: #29292e; --toolbar-active-text: #fff; --card-hover: #ededf1; --card-checked: #e9e1f6; --panel: #f4f4f6; --panel-content: #e8e8ec; --control: #dedee4; --control-hover: #cccbd3; --border: #b6b6bf; --type-url: #1d5e98; --type-color: #8a4d0c; --type-file: #28643c; --type-image: #0f766e; --type-text: #6d28d9; --overlay: rgba(247,247,248,.92); color: var(--foreground); }
+:root[data-theme="dark"] { --dock: #18181b; --card: #29292e; --panel: #222226; --panel-content: #303036; --control: #3c3c42; --control-hover: #515159; --toolbar: #303036; --card-hover: #38383e; --card-checked: #30445e; }
+:root[data-theme="light"] { --dock: #f7f7f8; --card: #fff; --accent: #1d4ed8; --muted: #555; --foreground: #17171b; --secondary: #55555d; --toolbar: #e8e8ec; --toolbar-text: #53535a; --toolbar-active: #29292e; --toolbar-active-text: #fff; --card-hover: #ededf1; --card-checked: #dbeafe; --panel: #f4f4f6; --panel-content: #e8e8ec; --control: #dedee4; --control-hover: #cccbd3; --border: #b6b6bf; --type-url: #1d4ed8; --type-color: #1d4ed8; --type-file: #1d4ed8; --type-image: #1d4ed8; --type-text: #1d4ed8; --overlay: rgba(247,247,248,.92); color: var(--foreground); }
 * { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
 html { cursor: url("./assets/cursor-arrow.svg") 4 2, default; }
@@ -84,7 +84,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .search-wrap:focus-within { background: var(--control-hover); }
 .search-wrap input:focus-visible { outline: none; }
 .search-wrap button { width: 24px; height: 24px; }
-.search-shortcut { flex: none; padding: 4px 5px; border: 1px solid var(--border); border-radius: 6px; font: 10px "Segoe UI", sans-serif; white-space: nowrap; }
+.search-shortcut { flex: none; padding: 4px 5px; border: 1px solid var(--border); border-radius: 6px; font: 10px "Inter Variable", Inter, sans-serif; white-space: nowrap; }
 .count { display: grid; place-items: center; flex: none; min-width: 40px; height: 40px; padding: 0 8px; text-align: center; border-radius: 999px; background: var(--toolbar); color: var(--toolbar-text); font-size: 11px; font-weight: 600; }
 .header .upload { width: 40px; height: 40px; background: var(--toolbar); }
 .header .upload:hover { background: var(--toolbar-active); color: var(--toolbar-active-text); }
@@ -106,7 +106,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .card:active { transform: scale(.985); }
 .card-main { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 12px; text-align: left; border: 0; background: transparent; }
 .card-main > :first-child { flex: 1; min-height: 0; width: 100%; }
-.file-footer { width: 100%; margin-top: 4px; min-width: 0; }
+.file-footer { display: flex; flex-direction: column; gap: 4px; width: 100%; margin-top: 4px; min-width: 0; }
 .category-footer .file-name-row { justify-content: space-between; }
 .file-meta, .file-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .file-meta { font-size: 11px; line-height: 16px; }
