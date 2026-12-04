@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-export function useHorizontalWheel(ref: React.RefObject<HTMLElement | null>, enabled: boolean): void {
+export function useHorizontalWheel(ref: React.RefObject<HTMLElement | null>, enabled: boolean, scrollAtBoundary = false): void {
   useEffect(() => {
     const element = ref.current
     if (!element || !enabled) return
@@ -9,7 +9,11 @@ export function useHorizontalWheel(ref: React.RefObject<HTMLElement | null>, ena
       let target = event.target instanceof Element ? event.target : null
       while (target && target !== element) {
         const overflowY = getComputedStyle(target).overflowY
-        if ((overflowY === 'auto' || overflowY === 'scroll') && target.scrollHeight > target.clientHeight) return
+        if ((overflowY === 'auto' || overflowY === 'scroll') && target.scrollHeight > target.clientHeight) {
+          const canScroll = event.deltaY < 0 ? target.scrollTop > 0
+            : target.scrollTop < target.scrollHeight - target.clientHeight - 1
+          if (!scrollAtBoundary || canScroll) return
+        }
         target = target.parentElement
       }
       event.preventDefault()
@@ -17,5 +21,5 @@ export function useHorizontalWheel(ref: React.RefObject<HTMLElement | null>, ena
     }
     element.addEventListener('wheel', wheel, { passive: false })
     return () => element.removeEventListener('wheel', wheel)
-  }, [ref, enabled])
+  }, [ref, enabled, scrollAtBoundary])
 }

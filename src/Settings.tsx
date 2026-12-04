@@ -65,7 +65,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
   const [notice, setNotice] = useState('')
   const [section, setSection] = useState<Section>('Behaviour')
   const cards = useRef<HTMLDivElement>(null)
-  useHorizontalWheel(cards, position === 'top')
+  useHorizontalWheel(cards, position === 'top', true)
   useEffect(() => setExcluded(preferences.excludedApps.join(', ')), [preferences.excludedApps])
   const run = async (operation: () => Promise<void>): Promise<void> => {
     if (active.current) { onError(new Error('Wait for the current settings change to finish')); return }
