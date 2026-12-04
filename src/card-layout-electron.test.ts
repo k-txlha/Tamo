@@ -140,17 +140,22 @@ describe('adaptive card layout in Electron', () => {
                   const actionRect = actions.getBoundingClientRect();
                   const pinRect = pin.getBoundingClientRect();
                   const handleRect = handle.getBoundingClientRect();
+                  const contentRect = card.querySelector('.card-main > :first-child').getBoundingClientRect();
+                  const contentGap = parseFloat(getComputedStyle(root).fontSize) * 0.25;
                   if (Math.abs(pinRect.right - actionRect.right) > 1 ||
                       handle.nextElementSibling !== pin ||
                       Math.abs(handleRect.right + parseFloat(getComputedStyle(actions).columnGap) - pinRect.left) > 1) {
                     errors.push('Pinned controls are not adjacent at the card corner');
+                  }
+                  if (contentRect.top < actionRect.bottom + contentGap - 0.5) {
+                    errors.push('Card item does not have enough space below the action row');
                   }
                 }
               }
             }
             root.dataset.uiScale = 'default';
             position.className = 'position-top';
-            for (const [height, lines] of [[96, 2], [128, 3], [144, 4], [160, 5]]) {
+            for (const [height, lines] of [[96, 1], [128, 2], [144, 3], [160, 4]]) {
               slot.style.height = (height + 8) + 'px';
               const text = document.querySelector('.text-content');
               const actual = getComputedStyle(text).webkitLineClamp;
