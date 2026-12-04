@@ -15,6 +15,7 @@ describe('adaptive card layout in Electron', () => {
     const entry = join(dir, 'card-layout.cjs')
     const tokens = readFileSync(join(process.cwd(), 'src', 'tokens.css'), 'utf8')
     const styles = readFileSync(join(process.cwd(), 'src', 'styles.css'), 'utf8')
+    const longText = 'Synthetic words for a long card layout that must truncate cleanly. '.repeat(30)
     const html = `<!doctype html><html data-theme="light"><style>${tokens}\n${styles}</style><body>
       <div id="position"><section class="dock" data-visible="true"><header class="header edge-header">
       <span class="pause-indicator" style="display:none">Paused</span><div class="categories">
@@ -24,7 +25,10 @@ describe('adaptive card layout in Electron', () => {
       <div class="selection-toolbar" style="display:none"><button aria-label="Delete selected items"></button>
       <button aria-label="Clear selection"></button><button aria-label="Merge selected into image group"></button></div>
       <button class="upload" aria-label="Upload files"></button><button class="upload" aria-label="Settings"></button></header><div class="rail">
-      <div class="card-sizer"></div><div class="virtual-card"><div class="card"><div class="text-content">Text</div></div></div>
+      <div class="card-sizer"></div><div class="virtual-card"><div class="card"><button class="card-main">
+      <div class="text-content">${longText}</div><div class="file-footer category-footer">
+      <div class="file-meta"><span class="type-label">Text</span></div>
+      <div class="file-name-row"><strong>Footer sample</strong><time>now</time></div></div></button></div></div>
       </div></section></div></body></html>`
     const script = `
       const { app, BrowserWindow } = require('electron');
@@ -135,8 +139,26 @@ describe('adaptive card layout in Electron', () => {
             position.className = 'position-top';
             for (const [height, lines] of [[96, 2], [128, 3], [144, 4], [160, 5]]) {
               slot.style.height = (height + 8) + 'px';
-              const actual = getComputedStyle(document.querySelector('.text-content')).webkitLineClamp;
+              const text = document.querySelector('.text-content');
+              const actual = getComputedStyle(text).webkitLineClamp;
               if (Number(actual) !== lines) errors.push('Incorrect text clamp at ' + height + ': ' + actual);
+              const textRect = text.getBoundingClientRect();
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
+              const visibleRects = rects.filter(rect =>
+                rect.top >= textRect.top - .5 && rect.bottom <= textRect.bottom + .5);
+              const visibleLines = new Set(visibleRects.map(rect => Math.round(rect.top * 100) / 100));
+              const partialLine = rects.some(rect =>
+                rect.top < textRect.bottom - .5 && rect.bottom > textRect.bottom + .5);
+              const footer = text.parentElement.querySelector('.file-footer');
+              if (visibleLines.size !== lines || partialLine ||
+                  textRect.bottom > footer.getBoundingClientRect().top + .5) {
+                errors.push('Text content does not fit cleanly above the footer at ' + height +
+                  ': ' + JSON.stringify({ expectedLines: lines, visibleLines: visibleLines.size,
+                    clamp: actual, textHeight: textRect.height,
+                    footerGap: footer.getBoundingClientRect().top - textRect.bottom, partialLine }));
+              }
             }
             const luminance = value => {
               if (!value.startsWith('rgb(') || !value.endsWith(')')) throw new Error('Expected opaque RGB color: ' + value);
@@ -150,12 +172,8 @@ describe('adaptive card layout in Electron', () => {
               const a = luminance(foreground), b = luminance(background);
               return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
             };
-            const label = document.createElement('span');
-            label.className = 'type-label';
-            card.append(label);
-            const footer = document.createElement('div');
-            footer.className = 'file-name-row';
-            card.append(footer);
+            const label = card.querySelector('.type-label');
+            const footer = card.querySelector('.file-name-row');
             for (const theme of ['light', 'dark', 'pitch-black']) {
               root.dataset.theme = theme;
               for (const checked of [false, true]) {
@@ -202,6 +220,35 @@ describe('adaptive card layout in Electron', () => {
           })\`);
           if (!transitionEnded) throw new Error('Dock opacity transition did not finish');
           window.webContents.debugger.attach('1.3');
+          await window.webContents.debugger.sendCommand('DOM.enable');
+          await window.webContents.debugger.sendCommand('CSS.enable');
+          const documentNode = await window.webContents.debugger.sendCommand('DOM.getDocument');
+          const cardNode = await window.webContents.debugger.sendCommand('DOM.querySelector', {
+            nodeId: documentNode.root.nodeId, selector: '.card'
+          });
+          if (!cardNode.nodeId) throw new Error('Card was not available for hover verification');
+          await window.webContents.executeJavaScript(\`document.querySelector('.card').className = 'card'\`);
+          const beforeHover = await window.webContents.executeJavaScript(\`(() => {
+            const { x, y, width, height } = document.querySelector('.card').getBoundingClientRect();
+            return { x, y, width, height };
+          })()\`);
+          await window.webContents.debugger.sendCommand('CSS.forcePseudoState', {
+            nodeId: cardNode.nodeId, forcedPseudoClasses: ['hover']
+          });
+          await new Promise(resolve => setTimeout(resolve, 150));
+          const duringHover = await window.webContents.executeJavaScript(\`(() => {
+            const card = document.querySelector('.card');
+            const { x, y, width, height } = card.getBoundingClientRect();
+            return { x, y, width, height, transform: getComputedStyle(card).transform,
+              shadow: getComputedStyle(card).boxShadow };
+          })()\`);
+          await window.webContents.debugger.sendCommand('CSS.forcePseudoState', {
+            nodeId: cardNode.nodeId, forcedPseudoClasses: []
+          });
+          if (['x', 'y', 'width', 'height'].some(key => Math.abs(beforeHover[key] - duringHover[key]) > .1) ||
+              duringHover.transform !== 'none' || duringHover.shadow === 'none') {
+            throw new Error('Hover changed card bounds or removed its hover affordance: ' + JSON.stringify(duringHover));
+          }
           await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',
             { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
           const reduced = await window.webContents.executeJavaScript(\`(() => {
