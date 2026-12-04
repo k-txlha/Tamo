@@ -30,18 +30,28 @@ describe('context menu and toasts in Electron', () => {
         let items = [item];
         let cancelDelete = false;
         let notifyItemsChanged = () => {};
+        let notifyDockStatus = () => {};
         window.probeSetImages = () => {
           items = [{ ...item, type: 'image' }, { ...item, id: 2, type: 'image' }];
           notifyItemsChanged();
         };
         window.probeResetItems = () => { items = [item]; notifyItemsChanged() };
+        window.probeSetGroup = () => {
+          items = [{ ...item, type: 'file', title: 'Group', assetCount: 5, filename: 'a.txt' }];
+          notifyItemsChanged();
+        };
+        window.probeSetImageGroup = () => {
+          items = [{ ...item, type: 'image', title: 'Images', assetCount: 2 }];
+          notifyItemsChanged();
+        };
+        window.probeSetPosition = position => notifyDockStatus({ position, state: 'opening', mode: 'keyboard', dockExtent: 100 });
         window.probeCancelDelete = () => { cancelDelete = true };
         const subscribe = () => () => {};
         const noop = () => Promise.resolve();
         window.contextMenu = { select: async id => ipcRenderer.send('selected', id), dismiss: noop };
         window.whelf = {
           getDockStatus: async () => ({ position: 'top', state: 'opening', mode: 'keyboard', dockExtent: 100 }),
-          onDockStatus: subscribe, onItemsChanged: handler => { notifyItemsChanged = handler; return subscribe() }, onIngestProgress: subscribe,
+          onDockStatus: handler => { notifyDockStatus = handler; return subscribe() }, onItemsChanged: handler => { notifyItemsChanged = handler; return subscribe() }, onIngestProgress: subscribe,
           onDragInvalidated: subscribe, onPreferencesChanged: subscribe,
           getPreferences: async () => ({ preferences: { theme: 'light', uiScale: 'default',
             accent: null, clickAction: 'copy', reopenAll: false, retentionDays: null }, displays: [], canStartWithWindows: false }),
@@ -55,8 +65,22 @@ describe('context menu and toasts in Electron', () => {
           },
           restoreItems: async ids => { items = [item]; return { restored: ids, conflicts: [], unavailable: [] } },
           getItem: async () => ({ ...item, content: 'Text', assets: [] }),
+          getFileGroup: async () => ({ id: 1, title: 'Group', comment: null, isPinned: false, assets: [
+            { id: 11, name: 'a.txt', caption: null, isPinned: true, hasThumbnail: false, hasOrigin: true },
+            { id: 12, name: 'b.txt', caption: null, isPinned: true, hasThumbnail: false, hasOrigin: true },
+            { id: 13, name: 'c.txt', caption: null, isPinned: false, hasThumbnail: false, hasOrigin: true },
+            { id: 14, name: 'd.txt', caption: null, isPinned: false, hasThumbnail: false, hasOrigin: true },
+            { id: 15, name: 'e.txt', caption: null, isPinned: false, hasThumbnail: false, hasOrigin: true }
+          ] }),
+          getStack: async () => ({ id: 1, title: 'Images', comment: null, isPinned: false, assets: [
+            { id: 21, name: 'a.png', caption: null, isPinned: true, hasThumbnail: false, hasOrigin: true },
+            { id: 22, name: 'b.png', caption: null, isPinned: false, hasThumbnail: false, hasOrigin: true }
+          ] }),
+          showContextMenu: async request => { ipcRenderer.send('action', 'group-menu', request); return null },
+          closeContextMenu: noop,
           copyPreviewText: noop, setPreviewVisible: noop, setEditorActive: noop,
           prepareDrag: async () => ({ needsAction: false, token: 'test', text: 'text', url: null }),
+          startDrag: async token => ipcRenderer.send('action', 'group-drag', token),
           setDockInteractive: noop, focusDock: noop, dockAnimationFinished: noop
         };
       `)
@@ -100,6 +124,116 @@ describe('context menu and toasts in Electron', () => {
             if (Date.now() > deadline) throw new Error('Original card did not reload');
             await wait(50);
           }
+          await run('window.probeSetGroup()');
+          while (await run('document.querySelector(".card")?.dataset.itemType') !== 'file') {
+            if (Date.now() > deadline) throw new Error('Group card did not load');
+            await wait(50);
+          }
+          await run('document.querySelector(".card-main").click()');
+          while (await run('document.querySelectorAll(".stack-card").length') < 2) {
+            if (Date.now() > deadline) throw new Error('Group members did not load');
+            await wait(50);
+          }
+          for (const position of ['top', 'left', 'right']) {
+            await run('window.probeSetPosition(' + JSON.stringify(position) + ')');
+            for (const scale of ['compact', 'default', 'large']) {
+              await run('document.documentElement.dataset.uiScale = ' + JSON.stringify(scale));
+              const spacingDeadline = Date.now() + 2500;
+              let gaps;
+              do {
+                gaps = await run(\`(() => {
+                const rows = Array.from(document.querySelectorAll('.stack-row'));
+                const first = rows[0]?.querySelectorAll('.stack-card');
+                const second = rows[1]?.querySelector('.stack-card');
+                const slotElement = document.querySelector('.virtual-card');
+                if (!first?.length || !second || !slotElement) return null;
+                const slot = getComputedStyle(slotElement);
+                const a = first[0].getBoundingClientRect(), b = second.getBoundingClientRect();
+                const mainCard = document.querySelector('.card').getBoundingClientRect();
+                const mainButton = document.querySelector('.header .upload').getBoundingClientRect();
+                const groupButton = document.querySelector('.stack-header .stack-action').getBoundingClientRect();
+                return {
+                  position: ['top', 'left', 'right'].find(value => document.querySelector('.surface').classList.contains('position-' + value)),
+                  expected: parseFloat(document.querySelector('.surface').classList.contains('position-top') ? slot.paddingRight : slot.paddingBottom),
+                  vertical: b.top - a.bottom,
+                  groupHeight: a.height,
+                  mainHeight: mainCard.height,
+                  widthDifference: a.width - mainCard.width,
+                  leftDifference: a.left - mainCard.left,
+                  topDifference: a.top - mainCard.top,
+                  buttonWidthDifference: groupButton.width - mainButton.width,
+                  buttonHeightDifference: groupButton.height - mainButton.height,
+                  horizontal: first.length > 1 ? first[1].getBoundingClientRect().left - a.right : null
+                };
+              })()\`);
+                if (gaps && gaps.position === position && Math.abs(gaps.groupHeight - gaps.mainHeight) < 1 &&
+                    Math.abs(gaps.widthDifference) < 1 && Math.abs(gaps.leftDifference) < 1 && Math.abs(gaps.topDifference) < 1 &&
+                    Math.abs(gaps.vertical - gaps.expected) < 1 &&
+                    (position !== 'top' || gaps.horizontal === null || Math.abs(gaps.horizontal - gaps.expected) < 1)) break;
+                await wait(50);
+              } while (Date.now() < spacingDeadline);
+              assert.ok(gaps, 'Group rows did not load for ' + position + ' ' + scale);
+              assert.equal(gaps.position, position);
+              assert.ok(Math.abs(gaps.groupHeight - gaps.mainHeight) < 1, JSON.stringify({ position, scale, gaps }));
+              for (const key of ['widthDifference', 'leftDifference', 'topDifference', 'buttonWidthDifference', 'buttonHeightDifference'])
+                assert.ok(Math.abs(gaps[key]) < 1, JSON.stringify({ position, scale, gaps }));
+              assert.ok(Math.abs(gaps.vertical - gaps.expected) < 1, JSON.stringify({ position, scale, gaps }));
+              if (position === 'top' && gaps.horizontal !== null)
+                assert.ok(Math.abs(gaps.horizontal - gaps.expected) < 1, JSON.stringify({ position, scale, gaps }));
+            }
+          }
+          await run('window.probeSetPosition("top"); document.documentElement.dataset.uiScale = "default"');
+          await wait(200);
+          await run('document.querySelector(".stack-select-all").click()');
+          await wait(50);
+          assert.equal(await run('document.querySelector(".stack-selection-count").textContent'), '5');
+          assert.equal(await run('document.querySelectorAll(".stack-select[aria-checked=true]").length'), 5);
+          await run('document.querySelector(".stack-select-all").click()');
+          await wait(50);
+          await run('document.activeElement.blur()');
+          assert.equal(await run('getComputedStyle(document.querySelector(".stack-select")).opacity'), '0');
+          await run('document.querySelector(".stack-select").click()');
+          await run('document.activeElement.blur()');
+          assert.equal(await run('getComputedStyle(document.querySelector(".stack-select")).opacity'), '1');
+          await run('document.querySelector(".stack-select").click(); document.activeElement.blur()');
+          await run('document.querySelectorAll(".stack-card .card-action").forEach(button => { button.style.transition = "none" })');
+          win.webContents.debugger.attach('1.3');
+          await win.webContents.debugger.sendCommand('DOM.enable');
+          await win.webContents.debugger.sendCommand('CSS.enable');
+          const dom = await win.webContents.debugger.sendCommand('DOM.getDocument');
+          const member = await win.webContents.debugger.sendCommand('DOM.querySelector', { nodeId: dom.root.nodeId, selector: '.stack-card' });
+          await win.webContents.debugger.sendCommand('CSS.forcePseudoState', { nodeId: member.nodeId, forcedPseudoClasses: ['hover'] });
+          assert.equal(await run('getComputedStyle(document.querySelector(".stack-select")).opacity'), '1');
+          assert.equal(await run('getComputedStyle(document.querySelector(".stack-card .card-action")).opacity'), '1');
+          assert.equal(await run('document.querySelectorAll(".stack-card .pin-action, .stack-card .pin-handle").length'), 0);
+          win.webContents.debugger.detach();
+          await run('document.querySelector(".stack-card .card-action").click()');
+          await wait(100);
+          assert.ok(actions.some(([name, request]) => name === 'group-menu' && request.options.some(option => option.id === 'copy')));
+          assert.ok(actions.filter(([name]) => name === 'group-menu').every(([, request]) => request.options.every(option => !option.id.includes('pin'))));
+          await run('document.querySelector(".stack-card").dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))');
+          await wait(100);
+          await run('document.querySelector(".stack-card").dispatchEvent(new DragEvent("dragstart", { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }))');
+          await wait(100);
+          assert.ok(actions.some(([name, token]) => name === 'group-drag' && token === 'test'));
+          await run('document.querySelector(".stack-close").click(); window.probeSetImageGroup()');
+          while (await run('document.querySelector(".card")?.dataset.itemType') !== 'image') {
+            if (Date.now() > deadline) throw new Error('Image group did not load');
+            await wait(50);
+          }
+          await run('document.querySelector(".card-main").click()');
+          while (await run('document.querySelectorAll(".stack-card").length') < 2) {
+            if (Date.now() > deadline) throw new Error('Image group members did not load');
+            await wait(50);
+          }
+          assert.equal(await run('document.querySelectorAll(".stack-card .pin-action, .stack-card .pin-handle").length'), 0);
+          assert.equal(await run('document.querySelectorAll(".stack-card [aria-label^=Preview]").length'), 2);
+          await run('document.querySelector(".stack-close").click(); window.probeResetItems()');
+          while (await run('document.querySelector(".card")?.dataset.itemType') !== 'text') {
+            if (Date.now() > deadline) throw new Error('Original card did not reload');
+            await wait(50);
+          }
+          actions.length = 0;
           await run('window.probeCancelDelete(); document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true }))');
           await wait(180);
           assert.equal(await run('!!document.querySelector(".card.deleting")'), false);
@@ -191,7 +325,7 @@ describe('context menu and toasts in Electron', () => {
       const env = { ...process.env }
       delete env.ELECTRON_RUN_AS_NODE
       const result = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
-        const child = spawn(executable, [entry], { cwd: process.cwd(), env, timeout: 30_000 })
+        const child = spawn(executable, [entry], { cwd: process.cwd(), env, timeout: 60_000 })
         let stderr = ''
         child.stderr.setEncoding('utf8')
         child.stderr.on('data', (data: string) => { stderr += data })
@@ -204,5 +338,5 @@ describe('context menu and toasts in Electron', () => {
       await server.close()
       rmSync(dir, { recursive: true, force: true })
     }
-  }, 45_000)
+  }, 75_000)
 })

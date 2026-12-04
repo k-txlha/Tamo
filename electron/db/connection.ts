@@ -21,6 +21,7 @@ function validateExistingSchema(db: Database.Database, version: number): void {
   }
   if (version >= 3) expected.item_assets!.push('original_path')
   if (version >= 4) expected.item_assets!.push('is_pinned')
+  if (version >= 5) expected.item_assets!.push('pin_order')
 
   for (const [table, required] of Object.entries(expected)) {
     const columns = db.pragma(`table_info(${table})`) as Array<{ name: string }>

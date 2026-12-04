@@ -50,6 +50,15 @@ describe('adaptive card layout in Electron', () => {
             const slot = document.querySelector('.virtual-card');
             const card = document.querySelector('.card');
             rail.style.height = '100%';
+            const cardMain = card.querySelector('.card-main');
+            cardMain.focus();
+            if (getComputedStyle(card).boxShadow !== 'none') errors.push('Focus alone highlights a card');
+            card.classList.add('selected');
+            if (getComputedStyle(card).boxShadow === 'none') errors.push('Selected card has no highlight');
+            card.classList.remove('selected');
+            rail.tabIndex = 0;
+            rail.focus();
+            if (getComputedStyle(rail).outlineStyle !== 'none') errors.push('Focused rail has an outer outline');
             for (const scale of ['compact', 'default', 'large']) {
               root.dataset.uiScale = scale;
               const rem = parseFloat(getComputedStyle(root).fontSize);
@@ -88,6 +97,10 @@ describe('adaptive card layout in Electron', () => {
                       const categoryRect = categories.getBoundingClientRect();
                       const searchRect = search.getBoundingClientRect();
                       const uploadRect = upload.getBoundingClientRect();
+                      const searchStyle = getComputedStyle(search);
+                      for (const corner of ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius']) {
+                        if (parseFloat(searchStyle[corner]) < searchRect.height / 2) errors.push('Search bar corners are not round');
+                      }
                       if (Math.abs(categoryRect.height - uploadRect.height) > 1 ||
                           Math.abs(searchRect.height - uploadRect.height) > 1) errors.push('Toolbar heights differ');
                       if (selected) {
@@ -203,6 +216,137 @@ describe('adaptive card layout in Electron', () => {
                 }
               }
             }
+            const comparison = document.createElement('div');
+            comparison.style.cssText = 'position:fixed;left:0;top:0;display:flex;visibility:hidden';
+            const footerMarkup = '<div class="file-footer"><div class="file-meta"><span class="type-file">PDF</span></div>' +
+              '<div class="file-name-row"><strong>A long synthetic file name that must be truncated.pdf</strong></div></div>';
+            comparison.innerHTML = '<div class="card" style="width:224px;height:160px"><button class="card-main">' +
+              '<div class="file-content"></div>' + footerMarkup + '</button><button class="select-action" aria-pressed="false"></button></div>' +
+              '<article class="stack-card" style="width:224px;height:160px">' +
+              '<button class="select-action stack-select" role="checkbox" aria-checked="false"></button><div class="card-actions">' +
+              '<button class="card-action"></button><button class="card-action"></button></div>' +
+              '<div class="stack-card-content file-content"></div>' + footerMarkup + '</article>';
+            document.body.appendChild(comparison);
+            const mainCard = comparison.querySelector('.card');
+            const groupCard = comparison.querySelector('.stack-card');
+            const mainContent = mainCard.querySelector('.card-main');
+            for (const scale of ['compact', 'default', 'large']) {
+              root.dataset.uiScale = scale;
+              for (const theme of ['light', 'dark', 'pitch-black']) {
+                root.dataset.theme = theme;
+                for (const checked of [false, true]) {
+                  mainCard.classList.toggle('checked', checked);
+                  groupCard.classList.toggle('checked', checked);
+                  mainCard.querySelector('.select-action').setAttribute('aria-pressed', String(checked));
+                  groupCard.querySelector('.stack-select').setAttribute('aria-checked', String(checked));
+                  const mainSelect = getComputedStyle(mainCard.querySelector('.select-action'));
+                  const groupSelect = getComputedStyle(groupCard.querySelector('.stack-select'));
+                  for (const property of ['width', 'height', 'top', 'left', 'padding', 'border', 'borderRadius', 'backgroundColor', 'color']) {
+                    if (mainSelect[property] !== groupSelect[property]) errors.push('Group selection control differs in ' + property);
+                  }
+                  for (const selector of ['.file-meta', '.type-file', '.file-name-row', '.file-name-row strong']) {
+                    const a = mainCard.querySelector(selector), b = groupCard.querySelector(selector);
+                    const as = getComputedStyle(a), bs = getComputedStyle(b);
+                    for (const property of ['fontSize', 'fontWeight', 'lineHeight', 'color']) {
+                      if (as[property] !== bs[property]) errors.push('Group ' + selector + ' differs in ' + property);
+                    }
+                    const ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
+                    const ac = mainCard.getBoundingClientRect(), bc = groupCard.getBoundingClientRect();
+                    if (Math.abs((ar.left - ac.left) - (br.left - bc.left)) > .5 ||
+                        Math.abs((ar.top - ac.top) - (br.top - bc.top)) > .5)
+                      errors.push('Group ' + selector + ' position differs');
+                  }
+                  const mainPadding = getComputedStyle(mainContent);
+                  const groupPadding = getComputedStyle(groupCard);
+                  if (mainPadding.padding !== groupPadding.padding) errors.push('Group card padding differs');
+                  const mainPreview = mainCard.querySelector('.file-content');
+                  const groupPreview = groupCard.querySelector('.stack-card-content');
+                  for (const kind of ['file', 'image']) {
+                    mainPreview.className = kind + '-content';
+                    groupPreview.className = 'stack-card-content ' + kind + '-content';
+                    const mainStyle = getComputedStyle(mainPreview), groupStyle = getComputedStyle(groupPreview);
+                    for (const property of ['display', 'backgroundColor', 'color', 'borderRadius', 'width', 'height']) {
+                      if (mainStyle[property] !== groupStyle[property]) errors.push('Group ' + kind + ' preview differs in ' + property);
+                    }
+                  }
+                  mainPreview.className = 'file-content';
+                  groupPreview.className = 'stack-card-content file-content';
+                  if (groupCard.querySelector('.stack-card-content').getBoundingClientRect().top <
+                      groupCard.querySelector('.card-actions').getBoundingClientRect().bottom)
+                    errors.push('Group pin overlaps card content');
+                }
+              }
+              groupCard.style.width = '9.5rem';
+              const checkbox = groupCard.querySelector('.stack-select').getBoundingClientRect();
+              const groupActions = groupCard.querySelector('.card-actions').getBoundingClientRect();
+              if (checkbox.right > groupActions.left + .5 ||
+                  getComputedStyle(groupCard.querySelector('.card-action')).display === 'none')
+                errors.push('Group actions overlap selection on a narrow card');
+              groupCard.style.width = '224px';
+            }
+            comparison.remove();
+            const toolbarComparison = document.createElement('div');
+            toolbarComparison.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden';
+            toolbarComparison.innerHTML =
+              '<header class="header edge-header"><div class="selection-toolbar"><button></button></div><span class="count">1</span></header>' +
+              '<header class="stack-header"><strong>A synthetic group title</strong>' +
+              '<button class="stack-action stack-label"></button><button class="stack-action stack-select-all"></button>' +
+              '<span class="count stack-selection-count">1</span><button class="stack-action stack-move"></button>' +
+              '<button class="stack-action stack-delete destructive"></button><button class="stack-close"></button></header>';
+            document.body.appendChild(toolbarComparison);
+            const mainHeader = toolbarComparison.querySelector('.header');
+            const groupHeader = toolbarComparison.querySelector('.stack-header');
+            const count = groupHeader.querySelector('.stack-selection-count');
+            const selectionButtons = groupHeader.querySelectorAll('.stack-move, .stack-delete');
+            for (const scale of ['compact', 'default', 'large']) {
+              root.dataset.uiScale = scale;
+              for (const placement of ['top', 'left', 'right']) {
+                toolbarComparison.className = 'position-' + placement;
+                for (const width of placement === 'top' ? [560, 960] : [260, 346]) {
+                  toolbarComparison.style.width = (width - 1.5 * parseFloat(getComputedStyle(root).fontSize)) + 'px';
+                  for (const checked of [false, true]) {
+                    mainHeader.classList.toggle('has-selection', checked);
+                    groupHeader.classList.toggle('has-selection', checked);
+                    count.style.display = checked ? '' : 'none';
+                    selectionButtons.forEach(button => { button.style.display = checked ? '' : 'none' });
+                    const mainButton = getComputedStyle(mainHeader.querySelector('.selection-toolbar button'));
+                    for (const button of groupHeader.querySelectorAll('.stack-action')) {
+                      if (getComputedStyle(button).display === 'none') continue;
+                      const groupButton = getComputedStyle(button);
+                      for (const property of ['width', 'height', 'borderRadius', 'backgroundColor', 'padding']) {
+                        if (groupButton[property] !== mainButton[property])
+                          errors.push(placement + ' group toolbar button differs in ' + property);
+                      }
+                      if (checked) {
+                        const mainCount = getComputedStyle(mainHeader.querySelector('.count'));
+                        const groupCount = getComputedStyle(count);
+                        for (const property of ['width', 'height', 'borderRadius', 'backgroundColor', 'color', 'fontSize', 'fontWeight']) {
+                          if (groupCount[property] !== mainCount[property])
+                            errors.push(placement + ' group selection count differs in ' + property);
+                        }
+                      }
+                    }
+                    const headerRect = groupHeader.getBoundingClientRect();
+                    const controls = Array.from(groupHeader.querySelectorAll('button, .count'))
+                      .filter(element => getComputedStyle(element).display !== 'none')
+                      .map(element => element.getBoundingClientRect());
+                    for (const rect of controls) {
+                      if (rect.left < headerRect.left - .5 || rect.right > headerRect.right + .5)
+                        errors.push(placement + ' group toolbar overflows at ' + scale);
+                    }
+                    for (let i = 0; i < controls.length; i++) {
+                      for (let j = i + 1; j < controls.length; j++) {
+                        const a = controls[i], b = controls[j];
+                        if (a.left < b.right - .5 && b.left < a.right - .5 &&
+                            a.top < b.bottom - .5 && b.top < a.bottom - .5)
+                          errors.push(placement + ' group toolbar controls overlap at ' + scale);
+                      }
+                    }
+                  }
+                }
+              }
+            }
+            toolbarComparison.remove();
             return errors;
           })()\`);
           if (errors.length) throw new Error(errors.join('; '));

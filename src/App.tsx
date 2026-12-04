@@ -5,7 +5,7 @@ import type { DockStatus, DragPreviewBounds, ItemCard, ItemType } from '../share
 import type { SettingsInfo, Theme } from '../shared/settings'
 import { StackPanel } from './StackPanel'
 import { Settings } from './Settings'
-import { fileIcon, fileTypeLabel, formatFileSize } from './file-icon'
+import { fileIcon, fileTypeLabel } from './file-icon'
 import { colorValues } from './preview-utils'
 import { cardPrimaryAction } from './card-actions'
 import { selectionMergeMode } from './selection-actions'
@@ -127,8 +127,7 @@ function ItemCardView({ item, selected, checked, selectionCount, missing, disabl
       <CardContent item={item} />
       {item.type === 'file'
         ? <div className="file-footer">
-          {showFileType && <div className="file-meta"><span className="type-file">{fileType}</span>
-            {item.assetCount === 1 && item.sizeBytes !== null && <span>{formatFileSize(item.sizeBytes)}</span>}</div>}
+          {showFileType && <div className="file-meta"><span className="type-file">{fileType}</span></div>}
           <div className="file-name-row">
             <strong title={item.comment || fileName}>{item.comment || fileName}</strong>
             <time>{relativeTime(item.lastUsedAt)}</time>
@@ -175,6 +174,7 @@ export function App() {
   const [items, setItems] = useState<ItemCard[]>([])
   const [total, setTotal] = useState(0)
   const [selected, setSelected] = useState(0)
+  const [hasActiveCard, setHasActiveCard] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(0)
@@ -419,6 +419,7 @@ export function App() {
     setItems([])
     setTotal(0)
     setSelected(0)
+    setHasActiveCard(false)
     railRef.current?.scrollTo({ left: 0, top: 0 })
     setRailScrolled(false)
     fetchPage(0, generation.current)
@@ -456,6 +457,11 @@ export function App() {
     setScrolled(false)
     setRailScrolled(false)
   }, [side, virtualizer])
+  useEffect(() => {
+    const clearActiveCard = (): void => setHasActiveCard(false)
+    window.addEventListener('blur', clearActiveCard)
+    return () => window.removeEventListener('blur', clearActiveCard)
+  }, [])
   useEffect(() => {
     const last = virtualItems[virtualItems.length - 1]
     if (last && last.index >= items.length - 1 && items.length < total && !loading && !error) {
@@ -954,8 +960,11 @@ export function App() {
       if (event.key === forward || event.key === backward || (input && event.key === 'ArrowDown')) {
         event.preventDefault()
         railRef.current?.focus()
-        const next = input ? 0 : Math.max(0, Math.min(itemsRef.current.length - 1, selected + (event.key === backward ? -1 : 1)))
+        const next = input || !hasActiveCard
+          ? 0
+          : Math.max(0, Math.min(itemsRef.current.length - 1, selected + (event.key === backward ? -1 : 1)))
         setSelected(next)
+        setHasActiveCard(true)
         virtualizer.scrollToIndex(next, { align: 'auto' })
       } else if (event.ctrlKey && event.key.toLowerCase() === 'c' && !input && canUseItems && itemsRef.current[selected]) {
         event.preventDefault()
@@ -970,7 +979,7 @@ export function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [canUseItems, comment, copy, copySelection, debouncedSearch, menu, paste, pin, removeItems, reportError,
-    search, selected, selection, showComment, side, stackId, groupId, previewId, openPreview, openGroup, type, virtualizer, settingsOpen, undo, undoAction])
+    hasActiveCard, search, selected, selection, showComment, side, stackId, groupId, previewId, openPreview, openGroup, type, virtualizer, settingsOpen, undo, undoAction])
 
   return <main className={`surface position-${status.position}`}>
     {status.state === 'indicator' && <div className="copy-indicator" aria-hidden="true"><Check size="0.875rem" /></div>}
@@ -1063,6 +1072,10 @@ export function App() {
           <div className={`rail ${railScrolled ? 'has-scrolled' : ''}`} ref={railRef} role="listbox" tabIndex={0}
             aria-label="Clipboard history"
             aria-activedescendant={items[selected] && virtualItems.some((entry) => entry.index === selected) ? `item-${items[selected]!.id}` : undefined}
+            onBlur={(event) => {
+              const next = event.relatedTarget
+              if (!(next instanceof Node) || !event.currentTarget.contains(next)) setHasActiveCard(false)
+            }}
             onScroll={(event) => {
               const offset = side ? event.currentTarget.scrollTop : event.currentTarget.scrollLeft
               setRailScrolled(offset > 0)
@@ -1075,20 +1088,22 @@ export function App() {
                 const item = items[virtual.index]
                 return <div className="virtual-card" key={virtual.key}
                   style={side ? { height: virtual.size, transform: `translateY(${virtual.start}px)` } : { width: virtual.size, transform: `translateX(${virtual.start}px)` }}>
-                  {item ? <ItemCardView item={item} selected={selected === virtual.index} checked={selection.has(item.id)}
+                  {item ? <ItemCardView item={item} selected={hasActiveCard && selected === virtual.index} checked={selection.has(item.id)}
                     selectionCount={selection.size} missing={missingIds.has(item.id)}
                     disabled={!canUseItems || deletingIds.has(item.id)} isNew={item.id === newestId} deleting={deletingIds.has(item.id)} side={side}
                     action={settingsInfo?.preferences.clickAction} onPrepare={() => prepare(item)}
-                    onFocus={() => setSelected(virtual.index)}
+                    onFocus={() => { setSelected(virtual.index); setHasActiveCard(true) }}
                     onDrag={(event) => startDrag(event, item)} onDragEnd={() => { mergeDrag.current = null }} onSelect={() => toggleSelection(item.id)}
                     onPin={() => pin(item)} onPreview={() => openPreview(item.id)}
                     onReorder={(source, after) => window.whelf.reorderPin(source, item.id, after).catch(reportError)}
                     onMenu={(x, y) => {
                       setSelected(virtual.index)
+                      setHasActiveCard(true)
                       setMenu({ item, x, y, selectedIds: [...selection] })
                     }}
                     onPaste={(event) => {
                       setSelected(virtual.index)
+                      setHasActiveCard(true)
                       if (event.shiftKey) selectRange(item.id)
                       else if (event.ctrlKey || selection.size) toggleSelection(item.id)
                       else {

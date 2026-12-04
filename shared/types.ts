@@ -76,6 +76,7 @@ export interface ItemAsset {
   thumb_path: string | null
   caption: string | null
   is_pinned?: number
+  pin_order?: number | null
 }
 
 export interface Item {

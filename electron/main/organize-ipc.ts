@@ -108,7 +108,8 @@ export function registerOrganizeIpc(
     return {
       id: item.id, title: item.title, comment: item.comment, isPinned: !!item.is_pinned,
       assets: [...item.assets]
-        .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) || a.position - b.position)
+        .sort((a, b) => Number(b.is_pinned) - Number(a.is_pinned) ||
+          (a.is_pinned ? (a.pin_order ?? a.position) - (b.pin_order ?? b.position) : 0) || a.position - b.position)
         .map((asset) => ({
           id: asset.id, name: asset.original_name, caption: asset.caption, isPinned: !!asset.is_pinned,
           hasThumbnail: !!asset.thumb_path,
@@ -156,6 +157,15 @@ export function registerOrganizeIpc(
       throw new Error('Invalid member pin request')
     }
     items.setAssetPinned(request.itemId, request.assetId, request.pinned)
+    notify(request.itemId)
+  })
+  ipcMain.handle('group:reorder-pin', (event, value: unknown) => {
+    validate(event)
+    const request = payload(value)
+    if (!id(request.itemId) || !id(request.assetId) || !id(request.targetId) || typeof request.after !== 'boolean') {
+      throw new Error('Invalid member pin order')
+    }
+    items.reorderGroupPin(request.itemId, request.assetId, request.targetId, request.after)
     notify(request.itemId)
   })
   ipcMain.handle('stack:split', (event, value: unknown) => {

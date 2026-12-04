@@ -14,7 +14,8 @@ function setup() {
   const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
   const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
   const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
-  const db = openDb(databasePath, [migration, removeCode, originalPaths, assetPins])
+  const assetPinOrder = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '005_asset_pin_order.sql'), 'utf8')
+  const db = openDb(databasePath, [migration, removeCode, originalPaths, assetPins, assetPinOrder])
   return {
     dir,
     db,
@@ -334,7 +335,8 @@ describe('ItemsRepository', () => {
       const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
 
       const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
-      const reopened = openDb(context.db.name, [migration, removeCode, originalPaths, assetPins])
+      const assetPinOrder = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '005_asset_pin_order.sql'), 'utf8')
+      const reopened = openDb(context.db.name, [migration, removeCode, originalPaths, assetPins, assetPinOrder])
       try {
         expect(new ItemsRepository(reopened).search('answer', null)).toHaveLength(1)
       } finally {
