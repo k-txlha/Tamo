@@ -145,20 +145,20 @@ function ItemCardView({ item, selected, checked, selectionCount, missing, disabl
     <button className="select-action" disabled={disabled} aria-label={`${checked ? 'Unselect' : 'Select'} ${label}`}
       aria-pressed={checked} title="Select for multi-item drag; Alt-drag to combine" onClick={onSelect}>{checked && <Check size="0.75rem" />}</button>
     <div className="card-actions">
-      <button className={`pin-action ${item.isPinned ? 'pinned' : ''}`} disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
-        aria-label={item.isPinned ? 'Unpin item' : 'Pin item'} onClick={onPin}><Pin size="0.875rem" /></button>
       {item.type !== 'file' && <button className="card-action" disabled={disabled} title="Preview" aria-label="Preview item" onClick={onPreview}><Expand size="0.875rem" /></button>}
       <button className="card-action" disabled={disabled} title="More actions" aria-label="More item actions" onClick={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect()
         onMenu(Math.round(window.screenX + bounds.right), Math.round(window.screenY + bounds.bottom))
       }}><Ellipsis size="0.875rem" /></button>
+      {item.isPinned && <button className="pin-handle" title="Drag to reorder pinned items" aria-label="Drag to reorder pinned item"
+        draggable onDragStart={(event) => {
+          event.stopPropagation()
+          event.dataTransfer.setData('application/x-whelf-pin', String(item.id))
+          event.dataTransfer.effectAllowed = 'move'
+        }}>⋮⋮</button>}
+      <button className={`pin-action ${item.isPinned ? 'pinned' : ''}`} disabled={disabled} title={item.isPinned ? 'Unpin' : 'Pin'}
+        aria-label={item.isPinned ? 'Unpin item' : 'Pin item'} onClick={onPin}><Pin size="0.875rem" /></button>
     </div>
-    {item.isPinned && <button className="pin-handle" title="Drag to reorder pinned items" aria-label="Drag to reorder pinned item"
-      draggable onDragStart={(event) => {
-        event.stopPropagation()
-        event.dataTransfer.setData('application/x-whelf-pin', String(item.id))
-        event.dataTransfer.effectAllowed = 'move'
-      }}>⋮⋮</button>}
     {item.storage && <span className="storage-badge">{item.storage === 'managed' ? 'Saved copy' : item.storage === 'linked' ? 'Linked' : 'Mixed storage'}</span>}
     {missing && <span className="missing-badge" role="status">File moved or deleted</span>}
     {checked && selectionCount > 1 && <span className="drag-count">{selectionCount} selected</span>}

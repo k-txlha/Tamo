@@ -209,10 +209,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .card-actions { position: absolute; z-index: 2; top: var(--space-2); right: var(--space-2); display: flex; gap: var(--space-1); }
 .pin-action, .card-action, .pin-handle { border: 0; border-radius: var(--radius-control); background: var(--control); color: var(--foreground); opacity: 0; transition: opacity 100ms; }
-.pin-action, .card-action { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; }
+.pin-action, .card-action, .pin-handle { display: grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; }
 .pin-action.pinned { opacity: 1; background: var(--toolbar-active); color: var(--toolbar-active-text); }
 .pin-action.pinned svg { fill: currentColor; }
-.pin-handle { position: absolute; z-index: 2; top: 2.5rem; left: var(--space-2); min-width: 1.75rem; min-height: 1.75rem; padding: var(--space-1); cursor: grab; }
+.pin-handle { cursor: grab; }
 .card:hover .pin-action, .card:hover .card-action, .card:hover .pin-handle,
 .card:focus-within .pin-action, .card:focus-within .card-action, .card:focus-within .pin-handle { opacity: 1; }
 .pin-divider { position: absolute; right: 0.3125rem; top: 20%; height: 60%; width: 0.0625rem; background: var(--pin-divider); }

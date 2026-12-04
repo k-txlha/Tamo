@@ -28,7 +28,9 @@ describe('adaptive card layout in Electron', () => {
       <div class="card-sizer"></div><div class="virtual-card"><div class="card"><button class="card-main">
       <div class="text-content">${longText}</div><div class="file-footer category-footer">
       <div class="file-meta"><span class="type-label">Text</span></div>
-      <div class="file-name-row"><strong>Footer sample</strong><time>now</time></div></div></button></div></div>
+      <div class="file-name-row"><strong>Footer sample</strong><time>now</time></div></div></button>
+      <div class="card-actions"><button class="card-action"></button><button class="card-action"></button>
+      <button class="pin-handle">⋮⋮</button><button class="pin-action pinned"></button></div></div></div>
       </div></section></div></body></html>`
     const script = `
       const { app, BrowserWindow } = require('electron');
@@ -132,6 +134,17 @@ describe('adaptive card layout in Electron', () => {
                   const extent = side ? actual.height : actual.width;
                   if (Math.abs(extent - expected) > 1) errors.push(scale + ' ' + side + ': ' + extent + ' != ' + expected);
                   if (side && Math.abs(actual.width - rail.getBoundingClientRect().width) > 1) errors.push('Side card does not fill the rail');
+                  const actions = card.querySelector('.card-actions');
+                  const pin = card.querySelector('.pin-action');
+                  const handle = card.querySelector('.pin-handle');
+                  const actionRect = actions.getBoundingClientRect();
+                  const pinRect = pin.getBoundingClientRect();
+                  const handleRect = handle.getBoundingClientRect();
+                  if (Math.abs(pinRect.right - actionRect.right) > 1 ||
+                      handle.nextElementSibling !== pin ||
+                      Math.abs(handleRect.right + parseFloat(getComputedStyle(actions).columnGap) - pinRect.left) > 1) {
+                    errors.push('Pinned controls are not adjacent at the card corner');
+                  }
                 }
               }
             }
