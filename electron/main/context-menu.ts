@@ -1,13 +1,13 @@
 import { BrowserWindow, ipcMain, screen, type IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import type { ContextMenuIcon, ContextMenuOption, ContextMenuRequest, LabelPopupRequest } from '../../shared/ipc'
-import type { Theme } from '../../shared/settings'
+import type { Theme, UiScale } from '../../shared/settings'
 
 const icons = new Set<ContextMenuIcon>([
   'clipboard', 'trash', 'x', 'pencil', 'external-link', 'message',
   'folder-open', 'expand', 'image', 'file', 'file-output'
 ])
-const themes = new Set<Theme>(['pitch-black', 'dark', 'light'])
+const themes = new Set<Theme>(['system', 'pitch-black', 'dark', 'light'])
 
 interface ActivePopup {
   window: BrowserWindow
@@ -28,6 +28,7 @@ function parseOption(value: unknown): ContextMenuOption {
   if (!isRecord(value) || typeof value.id !== 'string' || !/^[a-z0-9-]{1,48}$/.test(value.id) ||
     typeof value.label !== 'string' || value.label.length < 1 || value.label.length > 100 ||
     typeof value.icon !== 'string' || !icons.has(value.icon as ContextMenuIcon) ||
+    (value.shortcut !== undefined && (typeof value.shortcut !== 'string' || value.shortcut.length < 1 || value.shortcut.length > 32)) ||
     (value.destructive !== undefined && typeof value.destructive !== 'boolean') ||
     (value.disabled !== undefined && typeof value.disabled !== 'boolean')) {
     throw new Error('Invalid context menu option')
@@ -36,6 +37,7 @@ function parseOption(value: unknown): ContextMenuOption {
     id: value.id,
     label: value.label,
     icon: value.icon as ContextMenuIcon,
+    ...(value.shortcut === undefined ? {} : { shortcut: value.shortcut }),
     ...(value.destructive === undefined ? {} : { destructive: value.destructive }),
     ...(value.disabled === undefined ? {} : { disabled: value.disabled })
   }
@@ -85,7 +87,7 @@ function validateOwner(event: IpcMainInvokeEvent, owner: BrowserWindow): void {
   }
 }
 
-export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => void): {
+export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => void, getUiScale: () => UiScale = () => 'default'): {
   isOpen: () => boolean
   close: () => void
 } {
@@ -104,11 +106,13 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
     if (active) finish(null)
 
     const display = screen.getDisplayNearestPoint({ x: request.screenX, y: request.screenY })
-    const width = kind === 'menu' ? 256 : 360
-    const height = kind === 'menu'
-      ? Math.min(420, request.options.length * 38 + 16)
-      : 208
+    const uiScale = getUiScale()
+    const factor = uiScale === 'compact' ? 0.875 : uiScale === 'large' ? 1.125 : 1
     const area = display.workArea
+    const width = Math.min(area.width, Math.round((kind === 'menu' ? 256 : 360) * factor))
+    const height = kind === 'menu'
+      ? Math.min(area.height, Math.round(Math.min(420, request.options.length * 34 + 16) * factor))
+      : Math.min(area.height, Math.round(208 * factor))
     const x = Math.max(area.x, Math.min(request.screenX, area.x + area.width - width))
     const y = Math.max(area.y, Math.min(request.screenY, area.y + area.height - height))
     const popupWindow = new BrowserWindow({
@@ -145,6 +149,7 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
           'context-menu': '',
           items: JSON.stringify(request.options),
           theme: request.theme,
+          uiScale,
           accent: request.accent ?? ''
         }
       : {
@@ -152,6 +157,7 @@ export function registerContextMenuIpc(owner: BrowserWindow, onPopupBlur: () => 
           title: request.title,
           value: request.value,
           theme: request.theme,
+          uiScale,
           accent: request.accent ?? ''
         }
     const optionIds = kind === 'menu'

@@ -6,13 +6,14 @@ import type { Preferences } from '../shared/settings'
 import { cleanUrl, colorValues, previewHeading, titleCase } from './preview-utils'
 import { retentionLabel } from './retention-label'
 
-export function Preview({ itemId, initialAssetId, initialEditing = false, preferences, onClose, onError, onEditingChange, onSaved }: {
+export function Preview({ itemId, initialAssetId, initialEditing = false, preferences, onClose, onError, onCopied, onEditingChange, onSaved }: {
   itemId: number
   initialAssetId?: number
   initialEditing?: boolean
   preferences: Preferences | null
   onClose: () => void
   onError: (reason: unknown) => void
+  onCopied: () => void
   onEditingChange: (editing: boolean) => void
   onSaved: (id: number) => void
 }) {
@@ -114,7 +115,7 @@ export function Preview({ itemId, initialAssetId, initialEditing = false, prefer
     return () => window.removeEventListener('keydown', key)
   }, [editing, confirm, close, save])
 
-  const copy = (text: string): void => { void window.whelf.copyPreviewText(text).catch(onError) }
+  const copy = (text: string): void => { void window.whelf.copyPreviewText(text).then(onCopied).catch(onError) }
   const beginEdit = (): void => {
     void window.whelf.setEditorActive(true).then(() => {
       setHistory([])
@@ -138,7 +139,7 @@ export function Preview({ itemId, initialAssetId, initialEditing = false, prefer
       {!editing && expires && <small>{expires}</small>}
       {!editing && item && item.type !== 'image' && item.type !== 'file' && item.content !== null &&
         <button onClick={beginEdit}>Edit</button>}
-      <button className="preview-close" onClick={close} aria-label="Close preview" title="Close"><X size={16} /></button>
+      <button className="preview-close" onClick={close} aria-label="Close preview" title="Close"><X size="1rem" /></button>
     </header>
     {editing && item ? <>
       <div className="editor-tools">
@@ -181,9 +182,9 @@ export function Preview({ itemId, initialAssetId, initialEditing = false, prefer
         </div>
         {item.assets && item.assets.length > 1 && <>
           <button className="image-nav previous" disabled={index === 0} onClick={() => next(-1)}
-            aria-label="Previous image" title="Previous image"><ChevronLeft size={20} /></button>
+            aria-label="Previous image" title="Previous image"><ChevronLeft size="1.25rem" /></button>
           <button className="image-nav next" disabled={index === item.assets.length - 1} onClick={() => next(1)}
-            aria-label="Next image" title="Next image"><ChevronRight size={20} /></button>
+            aria-label="Next image" title="Next image"><ChevronRight size="1.25rem" /></button>
         </>}
       </div>}
       {item.type === 'file' && asset && <>

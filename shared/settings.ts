@@ -1,8 +1,10 @@
-export type Theme = 'pitch-black' | 'dark' | 'light'
+export type Theme = 'system' | 'pitch-black' | 'dark' | 'light'
 export type ClickAction = 'paste' | 'copy'
+export type UiScale = 'compact' | 'default' | 'large'
 
 export interface Preferences {
   theme: Theme
+  uiScale: UiScale
   accent: string | null
   retentionDays: number | null
   keepCommented: boolean
@@ -39,7 +41,8 @@ export interface SettingsInfo {
 }
 
 export const defaultPreferences: Preferences = {
-  theme: 'pitch-black',
+  theme: 'system',
+  uiScale: 'default',
   accent: null,
   retentionDays: 7,
   keepCommented: true,
@@ -50,7 +53,7 @@ export const defaultPreferences: Preferences = {
   hotkey: 'Alt+Space',
   displayId: null,
   startWithWindows: false,
-  clickAction: 'paste',
+  clickAction: 'copy',
   pastePlain: false,
   moveToFront: true,
   reopenAll: true,

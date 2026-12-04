@@ -29,7 +29,7 @@ describe('edge settings', () => {
     vi.useFakeTimers()
     const open = vi.fn()
     const dock: Pick<DockController, 'getStatus' | 'open' | 'setInteractive'> = {
-      getStatus: () => ({ position: 'top', state: 'hidden', mode: 'mouse' }), open, setInteractive: vi.fn()
+      getStatus: () => ({ position: 'top', state: 'hidden', mode: 'mouse', dockExtent: 100 }), open, setInteractive: vi.fn()
     }
     const preferences = { ...defaultPreferences, edgeHover: false, hoverDelay: 300 }
     const stop = watchEdge(dock, () => preferences)
@@ -51,7 +51,7 @@ describe('edge settings', () => {
     vi.useFakeTimers()
     const open = vi.fn()
     const dock: Pick<DockController, 'getStatus' | 'open' | 'setInteractive'> = {
-      getStatus: () => ({ position: 'top', state: 'hidden', mode: 'mouse' }), open, setInteractive: vi.fn()
+      getStatus: () => ({ position: 'top', state: 'hidden', mode: 'mouse', dockExtent: 100 }), open, setInteractive: vi.fn()
     }
     const preferences = { ...defaultPreferences, displayId: 2, hoverDelay: 0 }
     const stop = watchEdge(dock, () => preferences)

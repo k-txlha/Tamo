@@ -38,10 +38,20 @@ describe('dock state', () => {
     let displayId = 2
     const dock = new DockController(window, 'top', vi.fn(), vi.fn(), () => displayId)
     dock.reposition()
-    expect(window.setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 2050 }))
+    expect(window.setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 2240 }))
     displayId = 3
     dock.reposition()
-    expect(window.setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 450 }))
+    expect(window.setBounds).toHaveBeenLastCalledWith(expect.objectContaining({ x: 480 }))
+  })
+
+  it('publishes the dock fraction when a preview changes native bounds', () => {
+    const window = new BrowserWindow()
+    const dock = new DockController(window, 'top', vi.fn(), vi.fn())
+    dock.setPreview(true)
+    expect(dock.getStatus().dockExtent).toBeCloseTo(100 * 281 / (281 + 420))
+    expect(window.webContents.send).toHaveBeenLastCalledWith('dock:state', dock.getStatus())
+    dock.setPreview(false)
+    expect(dock.getStatus().dockExtent).toBe(100)
   })
 
   it('reopens while closing and ignores stale animation completions', () => {
@@ -56,7 +66,7 @@ describe('dock state', () => {
     dock.close()
     dock.open('mouse')
     dock.finishAnimation('closing')
-    expect(dock.getStatus()).toEqual({ position: 'top', mode: 'mouse', state: 'opening' })
+    expect(dock.getStatus()).toEqual({ position: 'top', mode: 'mouse', state: 'opening', dockExtent: 100 })
     vi.advanceTimersByTime(500)
     expect(dock.getStatus().state).toBe('open')
     expect(window.hide).not.toHaveBeenCalled()

@@ -4,6 +4,7 @@ import { App } from './App'
 import { ContextMenuPopup } from './ContextMenuPopup'
 import { LabelPopup } from './LabelPopup'
 import '@fontsource-variable/inter/standard.css'
+import './tokens.css'
 import './styles.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

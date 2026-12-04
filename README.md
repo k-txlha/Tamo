@@ -19,3 +19,21 @@ npm run dist
 
 The x64 installer is written to `dist\Whelf-Setup-<version>-x64.exe`.
 Run that file to install Whelf. `npm run dev` starts the app for development.
+
+## Appearance
+
+New installations follow the Windows light or dark theme. In Settings >
+Appearance, choose System, Light, Dark, or OLED Black; existing saved theme
+and accent choices are retained.
+The UI scale can also be set to Compact, Default, or Large in Appearance.
+New installations copy items when clicked; the click action remains configurable
+in Behaviour, and existing preferences are preserved.
+
+Copy actions show a brief confirmation. After deleting items, use Undo in the
+notification within five seconds to restore them.
+
+Use the arrow keys to navigate history, Enter to paste, Ctrl+C to copy,
+Ctrl+P to pin, and Delete followed by Ctrl+Z to undo. Space previews supported
+items. Ctrl+1–6 select categories and Alt+1–9 paste the corresponding item.
+The global shortcut can be changed in Behaviour; unavailable shortcuts are
+reported without replacing the existing shortcut.

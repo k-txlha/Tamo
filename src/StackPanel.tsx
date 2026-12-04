@@ -6,13 +6,14 @@ import type { ContextMenuIcon, ContextMenuOption } from '../shared/ipc'
 import type { Theme } from '../shared/settings'
 import { fileIcon, fileTypeLabel } from './file-icon'
 
-export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onRemoved, onChanged, onNativeDrag, onPreview, theme = 'pitch-black', accent = null }: {
+export function StackPanel({ itemId, kind = 'image', side, version, onClose, onError, onCopied, onRemoved, onChanged, onNativeDrag, onPreview, theme = 'pitch-black', accent = null }: {
   itemId: number
   kind?: 'image' | 'file'
   side: boolean
   version: number
   onClose: () => void
   onError: (reason: unknown) => void
+  onCopied: () => void
   onRemoved: (token: string, count: number) => void
   onChanged: () => void
   onNativeDrag: (token: string, preview: DragPreviewBounds) => void
@@ -109,19 +110,19 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
   useEffect(() => {
     if (!menu) return
     const options: ContextMenuOption[] = []
-    const add = (id: string, label: string, icon: ContextMenuIcon, destructive = false): void => {
-      options.push({ id, label, icon, disabled: busy, ...(destructive ? { destructive: true } : {}) })
+    const add = (id: string, label: string, icon: ContextMenuIcon, destructive = false, shortcut?: string): void => {
+      options.push({ id, label, icon, disabled: busy, ...(destructive ? { destructive: true } : {}), ...(shortcut ? { shortcut } : {}) })
     }
-    add('copy', 'Copy', 'clipboard')
+    add('copy', 'Copy', 'clipboard', false, 'Ctrl+C')
     add('open', 'Open', 'external-link')
     add('comment', menu.asset.caption ? 'Edit label' : 'Add label', 'message')
     if (menu.asset.hasOrigin) {
       add('show-folder', 'Show in folder', 'folder-open')
       add('copy-path', 'Copy path', 'clipboard')
     }
-    if (kind === 'image') add('preview', 'Preview', 'expand')
+    if (kind === 'image') add('preview', 'Preview', 'expand', false, 'Space')
     add('move-out', 'Move out', 'file-output')
-    add('delete', 'Delete', 'trash', true)
+    add('delete', 'Delete', 'trash', true, 'Delete')
 
     let active = true
     void window.whelf.showContextMenu({
@@ -135,7 +136,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       const asset = menu.asset
       setMenu(null)
       switch (action) {
-        case 'copy': void window.whelf.copyAsset(itemId, asset.id).catch(onError); break
+        case 'copy': void window.whelf.copyAsset(itemId, asset.id).then(onCopied).catch(onError); break
         case 'open': void window.whelf.openPreviewFile(asset.id).catch(onError); break
         case 'comment':
           setComment({
@@ -149,7 +150,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
           })
           break
         case 'show-folder': void window.whelf.showPreviewFile(asset.id).catch(onError); break
-        case 'copy-path': void window.whelf.copyAssetPath(asset.id).catch(onError); break
+        case 'copy-path': void window.whelf.copyAssetPath(asset.id).then(onCopied).catch(onError); break
         case 'preview': onPreview(asset.id); break
         case 'move-out': moveOut([asset.id]); break
         case 'delete': remove([asset.id]); break
@@ -159,7 +160,7 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       active = false
       window.whelf.closeContextMenu().catch(onError)
     }
-  }, [menu, busy, kind, itemId, onError, onPreview, theme, accent])
+  }, [menu, busy, kind, itemId, onError, onCopied, onPreview, theme, accent])
   useEffect(() => {
     if (!comment) return
     let active = true
@@ -198,11 +199,11 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
       {selected.size > 0 && <>
         <span className="stack-selection-count" aria-live="polite">{selected.size} selected</span>
         <button className="stack-action" disabled={busy} onClick={() => moveOut([...selected])}
-          aria-label="Move out selected" title="Move out selected"><FileOutput size={16} /></button>
+          aria-label="Move out selected" title="Move out selected"><FileOutput size="1rem" /></button>
         <button className="stack-action" disabled={busy} onClick={() => remove([...selected])}
-          aria-label="Delete selected" title="Delete selected"><Trash2 size={16} /></button>
+          aria-label="Delete selected" title="Delete selected"><Trash2 size="1rem" /></button>
       </>}
-      <button className="stack-close" onClick={onClose} aria-label="Close group" title="Close"><X size={16} /></button>
+      <button className="stack-close" onClick={onClose} aria-label="Close group" title="Close"><X size="1rem" /></button>
     </header>
     {message && <span className="stack-status" role="status">{message}</span>}
     <div className="stack-scroll" ref={scroll}>
@@ -251,10 +252,10 @@ export function StackPanel({ itemId, kind = 'image', side, version, onClose, onE
                   event.preventDefault()
                   event.stopPropagation()
                   action(() => window.whelf.pinGroupAsset(itemId, asset.id, !asset.isPinned))
-                }}><Pin size={14} fill={asset.isPinned ? 'currentColor' : 'none'} /></button>
+                }}><Pin size="0.875rem" fill={asset.isPinned ? 'currentColor' : 'none'} /></button>
               <div className="stack-card-content">{asset.hasThumbnail
                 ? <img src={`whelf://thumbnail/${asset.id}`} alt="" draggable={false} />
-                : <Icon size={40} aria-hidden="true" />}</div>
+                : <Icon size="2.5rem" aria-hidden="true" />}</div>
               <div className="stack-card-meta">
                 <span>{kind === 'image' || asset.hasThumbnail ? 'Image' : fileTypeLabel(asset.name, 1)}</span>
               </div>

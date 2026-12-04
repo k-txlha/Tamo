@@ -1,6 +1,6 @@
 import { File, FileArchive, FileCode, FileSpreadsheet, FileText, Folder } from 'lucide-react'
 import { describe, expect, it } from 'vitest'
-import { fileIcon, fileTypeLabel } from './file-icon'
+import { fileIcon, fileTypeLabel, formatFileSize } from './file-icon'
 
 describe('file icons', () => {
   it('uses icons for common file types regardless of extension case', () => {
@@ -28,5 +28,12 @@ describe('file icons', () => {
     expect(fileTypeLabel('README', 1)).toBe('File')
     expect(fileTypeLabel('file.', 1)).toBe('File')
     expect(fileTypeLabel(null, 1)).toBe('File')
+  })
+
+  it('formats file sizes across unit boundaries', () => {
+    expect(formatFileSize(0)).toBe('0 B')
+    expect(formatFileSize(1023)).toBe('1023 B')
+    expect(formatFileSize(1536)).toBe('1.5 KB')
+    expect(formatFileSize(12 * 1024 * 1024)).toBe('12 MB')
   })
 })

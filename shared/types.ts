@@ -8,6 +8,7 @@ export interface DockStatus {
   position: DockPosition
   state: DockState
   mode: DockMode
+  dockExtent: number
 }
 
 export interface DragPreviewBounds {

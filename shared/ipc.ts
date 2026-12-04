@@ -9,6 +9,7 @@ export interface ContextMenuOption {
   id: string
   label: string
   icon: ContextMenuIcon
+  shortcut?: string
   destructive?: boolean
   disabled?: boolean
 }

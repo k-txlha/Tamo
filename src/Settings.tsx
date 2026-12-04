@@ -101,13 +101,13 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
     <header className="settings-header">
       {position === 'top'
         ? <strong>Settings</strong>
-        : <span className="settings-title-icon" role="img" aria-label="Settings"><SettingsIcon size={17} /></span>}
+        : <span className="settings-title-icon" role="img" aria-label="Settings"><SettingsIcon size="1.0625rem" /></span>}
       <nav className="settings-nav" role="tablist" aria-label="Settings sections">
         {sections.map((name) => <button key={name} type="button" role="tab"
           aria-selected={section === name} className={section === name ? 'active' : ''}
           onClick={() => setSection(name)}>{name}</button>)}
       </nav>
-      <button className="settings-close" onClick={onClose} aria-label="Close settings" title="Close settings"><X size={17} /></button>
+      <button className="settings-close" onClick={onClose} aria-label="Close settings" title="Close settings"><X size="1.0625rem" /></button>
     </header>
     <div className="settings-cards" ref={cards} role="tabpanel" aria-label={section}>
       {section === 'Behaviour' && <>
@@ -248,10 +248,19 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
         </SettingCard>
       </>}
       {section === 'Appearance' && <>
+        <SettingCard eyebrow="Interface" title="UI scale" description="Adjust the size of the interface.">
+          <div className="settings-choice-row" role="group" aria-label="UI scale">
+            {(['compact', 'default', 'large'] as const).map((value) => <button key={value} type="button"
+              className={preferences.uiScale === value ? 'selected' : ''} aria-pressed={preferences.uiScale === value}
+              disabled={busy} onClick={() => save({ uiScale: value })}>
+              {value[0]!.toUpperCase()}{value.slice(1)}
+            </button>)}
+          </div>
+        </SettingCard>
         <SettingCard eyebrow="Theme" title="Color theme" description="Choose theme and accent colors.">
           <select aria-label="Theme" className="settings-theme-select" disabled={busy} value={preferences.theme}
             onChange={(event) => save({ theme: event.target.value as Theme })}>
-            <option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
+            <option value="system">System</option><option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
             <option value="light">Light</option>
           </select>
           {preferences.accent !== null && <button className="settings-reset-accent" disabled={busy}

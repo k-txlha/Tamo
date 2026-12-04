@@ -1,0 +1,280 @@
+import { describe, expect, it } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+describe('adaptive card layout in Electron', () => {
+  it('sizes cards and virtual slots from the dock and UI scale', () => {
+    const require = createRequire(import.meta.url)
+    const executable: unknown = require('electron')
+    if (typeof executable !== 'string') throw new Error('Electron executable is unavailable')
+
+    const dir = mkdtempSync(join(tmpdir(), 'whelf-card-layout-'))
+    const entry = join(dir, 'card-layout.cjs')
+    const tokens = readFileSync(join(process.cwd(), 'src', 'tokens.css'), 'utf8')
+    const styles = readFileSync(join(process.cwd(), 'src', 'styles.css'), 'utf8')
+    const html = `<!doctype html><html data-theme="light"><style>${tokens}\n${styles}</style><body>
+      <div id="position"><section class="dock" data-visible="true"><header class="header edge-header">
+      <span class="pause-indicator" style="display:none">Paused</span><div class="categories">
+      <span class="category-indicator"></span>${'<button><svg width="1rem" height="1rem"></svg></button>'.repeat(6)}</div>
+      <div class="search-wrap"><svg width="1rem" height="1rem"></svg><input><kbd class="search-shortcut">Ctrl F</kbd></div>
+      <span class="count">1</span><button class="clear-action">Clear</button>
+      <div class="selection-toolbar" style="display:none"><button aria-label="Delete selected items"></button>
+      <button aria-label="Clear selection"></button><button aria-label="Merge selected into image group"></button></div>
+      <button class="upload" aria-label="Upload files"></button><button class="upload" aria-label="Settings"></button></header><div class="rail">
+      <div class="card-sizer"></div><div class="virtual-card"><div class="card"><div class="text-content">Text</div></div></div>
+      </div></section></div></body></html>`
+    const script = `
+      const { app, BrowserWindow } = require('electron');
+      app.disableHardwareAcceleration();
+      app.setPath('userData', ${JSON.stringify(dir)});
+      app.whenReady().then(async () => {
+        const window = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
+        try {
+          await window.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(${JSON.stringify(html)}));
+          const errors = await window.webContents.executeJavaScript(\`(() => {
+            const errors = [];
+            const root = document.documentElement;
+            const position = document.getElementById('position');
+            const dock = document.querySelector('.dock');
+            const rail = document.querySelector('.rail');
+            const sizer = document.querySelector('.card-sizer');
+            const slot = document.querySelector('.virtual-card');
+            const card = document.querySelector('.card');
+            rail.style.height = '100%';
+            for (const scale of ['compact', 'default', 'large']) {
+              root.dataset.uiScale = scale;
+              const rem = parseFloat(getComputedStyle(root).fontSize);
+              for (const placement of ['top', 'left', 'right']) {
+                const side = placement !== 'top';
+                position.className = 'position-' + placement;
+                const iconSize = parseFloat(getComputedStyle(document.querySelector('.categories svg')).width);
+                if (Math.abs(iconSize - rem * (side ? 1.25 : 1)) > 1) errors.push('Incorrect category icon size');
+                const input = document.querySelector('.search-wrap input');
+                input.focus();
+                if (getComputedStyle(input).outlineStyle !== 'none' ||
+                    getComputedStyle(document.querySelector('.search-wrap')).outlineStyle !== 'none') errors.push('Unexpected search focus outline');
+                if (getComputedStyle(document.querySelector('.search-wrap')).boxShadow !== 'none') errors.push('Unexpected search focus shadow');
+                const header = document.querySelector('.header');
+                const categories = document.querySelector('.categories');
+                const search = document.querySelector('.search-wrap');
+                const count = document.querySelector('.count');
+                const upload = document.querySelector('[aria-label="Upload files"]');
+                const settings = document.querySelector('[aria-label="Settings"]');
+                const clear = document.querySelector('.clear-action');
+                const selection = document.querySelector('.selection-toolbar');
+                const merge = document.querySelector('[aria-label="Merge selected into image group"]');
+                const pause = document.querySelector('.pause-indicator');
+                for (const state of ['none', 'single', 'merge']) {
+                  const selected = state !== 'none';
+                  const hasMerge = state === 'merge';
+                  for (const paused of [false, true]) {
+                    header.className = 'header edge-header' + (selected ? ' has-selection' : '') +
+                      (hasMerge ? ' has-merge' : '') + (paused ? ' is-paused' : '');
+                    clear.style.display = selected ? 'none' : '';
+                    selection.style.display = selected ? '' : 'none';
+                    merge.style.display = hasMerge ? '' : 'none';
+                    pause.style.display = paused ? '' : 'none';
+                    for (const width of side ? [260, 346] : [960]) {
+                      dock.style.width = width + 'px';
+                      const categoryRect = categories.getBoundingClientRect();
+                      const searchRect = search.getBoundingClientRect();
+                      const uploadRect = upload.getBoundingClientRect();
+                      if (Math.abs(categoryRect.height - uploadRect.height) > 1 ||
+                          Math.abs(searchRect.height - uploadRect.height) > 1) errors.push('Toolbar heights differ');
+                      if (selected) {
+                        for (const button of selection.querySelectorAll('button:not([style*="display: none"])')) {
+                          const rect = button.getBoundingClientRect();
+                          if (Math.abs(rect.height - uploadRect.height) > 1 ||
+                              Math.abs(rect.width - uploadRect.width) > 1)
+                            errors.push('Selection action size differs');
+                        }
+                      }
+                      if (Math.abs(document.querySelector('.category-indicator').getBoundingClientRect().height -
+                          document.querySelector('.categories button').getBoundingClientRect().height) > 1) errors.push('Category indicator height differs');
+                      if (side) {
+                        const settingsRect = settings.getBoundingClientRect();
+                        const countRect = count.getBoundingClientRect();
+                        const firstRow = [categoryRect, uploadRect, settingsRect];
+                        const secondRow = [searchRect, countRect, ...(selected
+                          ? Array.from(selection.querySelectorAll('button:not([style*="display: none"])'), button => button.getBoundingClientRect())
+                          : [clear.getBoundingClientRect()])].sort((a, b) => a.left - b.left);
+                        if (Math.abs(uploadRect.top - settingsRect.top) > 1 ||
+                            Math.abs(categoryRect.top - uploadRect.top) > 1 ||
+                            Math.abs(searchRect.top - countRect.top) > 1 ||
+                            searchRect.top <= uploadRect.top) errors.push('Side toolbar controls are in the wrong rows');
+                        for (const row of [firstRow, secondRow]) {
+                          for (let i = 1; i < row.length; i++) {
+                            if (row[i].left < row[i - 1].right - 1) errors.push('Side toolbar controls overlap');
+                          }
+                        }
+                        if (input.getBoundingClientRect().width < 4) errors.push('Side search input is unusably narrow');
+                      }
+                    }
+                  }
+                }
+                for (const [width, height] of side ? [[260, 538], [346, 756]] : [[560, 220], [960, 280]]) {
+                  dock.style.width = width + 'px';
+                  dock.style.height = height + 'px';
+                  const measured = sizer.getBoundingClientRect();
+                  const expected = side
+                    ? Math.min(10 * rem, Math.max(6 * rem, height * .18))
+                    : Math.min(14 * rem, Math.max(9.5 * rem, width * .24));
+                  slot.style.width = side ? '' : measured.width + 'px';
+                  slot.style.height = side ? measured.height + 'px' : '100%';
+                  const actual = card.getBoundingClientRect();
+                  const extent = side ? actual.height : actual.width;
+                  if (Math.abs(extent - expected) > 1) errors.push(scale + ' ' + side + ': ' + extent + ' != ' + expected);
+                  if (side && Math.abs(actual.width - rail.getBoundingClientRect().width) > 1) errors.push('Side card does not fill the rail');
+                }
+              }
+            }
+            root.dataset.uiScale = 'default';
+            position.className = 'position-top';
+            for (const [height, lines] of [[96, 2], [128, 3], [144, 4], [160, 5]]) {
+              slot.style.height = (height + 8) + 'px';
+              const actual = getComputedStyle(document.querySelector('.text-content')).webkitLineClamp;
+              if (Number(actual) !== lines) errors.push('Incorrect text clamp at ' + height + ': ' + actual);
+            }
+            const luminance = value => {
+              if (!value.startsWith('rgb(') || !value.endsWith(')')) throw new Error('Expected opaque RGB color: ' + value);
+              const channels = value.slice(4, -1).split(',').map(Number);
+              if (channels.length !== 3 || channels.some(Number.isNaN)) throw new Error('Invalid RGB color: ' + value);
+              const rgb = channels
+                .map(channel => { const v = channel / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 });
+              return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+            };
+            const contrast = (foreground, background) => {
+              const a = luminance(foreground), b = luminance(background);
+              return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
+            };
+            const label = document.createElement('span');
+            label.className = 'type-label';
+            card.append(label);
+            const footer = document.createElement('div');
+            footer.className = 'file-name-row';
+            card.append(footer);
+            for (const theme of ['light', 'dark', 'pitch-black']) {
+              root.dataset.theme = theme;
+              for (const checked of [false, true]) {
+                card.classList.toggle('checked', checked);
+                const background = getComputedStyle(card).backgroundColor;
+                for (const element of [card.querySelector('.text-content'), label, footer]) {
+                  const ratio = contrast(getComputedStyle(element).color, background);
+                  if (ratio < 4.5) errors.push(theme + ' card text contrast: ' + ratio);
+                }
+              }
+            }
+            return errors;
+          })()\`);
+          if (errors.length) throw new Error(errors.join('; '));
+          const regularMotion = await window.webContents.executeJavaScript(\`(() => {
+            const dock = document.querySelector('.dock');
+            dock.dataset.visible = 'false';
+            const closing = getComputedStyle(dock);
+            const result = { property: closing.transitionProperty, close: closing.transitionDuration };
+            dock.dataset.visible = 'true';
+            result.open = getComputedStyle(dock).transitionDuration;
+            const card = document.querySelector('.card');
+            card.className = 'card new';
+            result.entry = getComputedStyle(card).animationDuration;
+            card.className = 'card deleting';
+            result.removal = getComputedStyle(card).animationDuration;
+            return result;
+          })()\`);
+          if (regularMotion.property !== 'transform, opacity' || regularMotion.close !== '0.12s, 0.12s' ||
+              regularMotion.open !== '0.18s' || regularMotion.entry !== '0.2s' ||
+              regularMotion.removal !== '0.16s') throw new Error('Unexpected dock motion: ' + JSON.stringify(regularMotion));
+          const transitionEnded = await window.webContents.executeJavaScript(\`new Promise(resolve => {
+            const dock = document.querySelector('.dock');
+            dock.dataset.visible = 'false';
+            dock.style.transition = 'none';
+            void dock.offsetWidth;
+            dock.style.transition = '';
+            void dock.offsetWidth;
+            const timer = setTimeout(() => resolve(false), 2000);
+            dock.addEventListener('transitionend', event => {
+              if (event.target === dock && event.propertyName === 'opacity') { clearTimeout(timer); resolve(true); }
+            });
+            dock.dataset.visible = 'true';
+          })\`);
+          if (!transitionEnded) throw new Error('Dock opacity transition did not finish');
+          window.webContents.debugger.attach('1.3');
+          await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',
+            { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+          const reduced = await window.webContents.executeJavaScript(\`(() => {
+            const dock = document.querySelector('.dock');
+            const card = document.querySelector('.card');
+            const action = document.createElement('button');
+            action.className = 'pin-action';
+            card.append(action);
+            const toggle = document.createElement('label');
+            toggle.className = 'settings-toggle';
+            toggle.innerHTML = '<input type="checkbox">';
+            document.body.append(toggle);
+            dock.dataset.visible = 'false';
+            card.className = 'card new';
+            const entry = getComputedStyle(card).animationName;
+            card.className = 'card deleting';
+            return { matches: matchMedia('(prefers-reduced-motion: reduce)').matches,
+              property: getComputedStyle(dock).transitionProperty, transform: getComputedStyle(dock).transform,
+              entry, removal: getComputedStyle(card).animationName,
+              actionDuration: getComputedStyle(action).transitionDuration,
+              toggleDuration: getComputedStyle(toggle.querySelector('input'), '::before').transitionDuration };
+          })()\`);
+          if (!reduced.matches || reduced.property !== 'opacity' || reduced.transform !== 'none' ||
+              reduced.entry !== 'fade-in-item' || reduced.removal !== 'fade-item' ||
+              reduced.actionDuration !== '0.001s' || reduced.toggleDuration !== '0.001s')
+            throw new Error('Unexpected reduced motion: ' + JSON.stringify(reduced));
+          await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',
+            { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+          const transparency = await window.webContents.executeJavaScript(\`(() => {
+            const menu = document.createElement('div');
+            menu.className = 'context-menu';
+            document.body.append(menu);
+            return { matches: matchMedia('(prefers-reduced-transparency: reduce)').matches,
+              backdrop: getComputedStyle(menu).backdropFilter,
+              background: getComputedStyle(menu).backgroundColor };
+          })()\`);
+          if (!transparency.matches || transparency.backdrop !== 'none' || !transparency.background.startsWith('rgb('))
+            throw new Error('Unexpected reduced transparency behavior: ' + JSON.stringify(transparency));
+          await window.webContents.debugger.sendCommand('Emulation.setEmulatedMedia',
+            { features: [{ name: 'forced-colors', value: 'active' }] });
+          const highContrast = await window.webContents.executeJavaScript(\`(() => {
+            const menu = document.createElement('div');
+            menu.className = 'context-menu';
+            document.body.append(menu);
+            const card = document.querySelector('.card');
+            card.className = 'card selected';
+            return { matches: matchMedia('(forced-colors: active)').matches,
+              backdrop: getComputedStyle(menu).backdropFilter,
+              outline: getComputedStyle(card).outlineStyle };
+          })()\`);
+          if (!highContrast.matches || highContrast.backdrop !== 'none' || highContrast.outline !== 'solid')
+            throw new Error('Unexpected high contrast behavior: ' + JSON.stringify(highContrast));
+          window.webContents.debugger.detach();
+          window.destroy();
+          app.quit();
+        } catch (error) {
+          console.error(error);
+          app.exit(1);
+        }
+      });
+    `
+    try {
+      writeFileSync(entry, script)
+      const env = { ...process.env }
+      delete env.ELECTRON_RUN_AS_NODE
+      const result = spawnSync(executable, [entry], {
+        cwd: process.cwd(), env, encoding: 'utf8', timeout: 25_000
+      })
+      expect(result.error).toBeUndefined()
+      expect(result.stderr).toBe('')
+      expect(result.status).toBe(0)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

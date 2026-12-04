@@ -8,9 +8,11 @@ export function LabelPopup() {
 
   useEffect(() => {
     const theme = query.get('theme')
-    if (theme === 'pitch-black' || theme === 'dark' || theme === 'light') {
+    if (theme === 'system' || theme === 'pitch-black' || theme === 'dark' || theme === 'light') {
       document.documentElement.dataset.theme = theme
     }
+    const uiScale = query.get('uiScale')
+    if (uiScale === 'compact' || uiScale === 'default' || uiScale === 'large') document.documentElement.dataset.uiScale = uiScale
     const accent = query.get('accent')
     if (accent) document.documentElement.style.setProperty('--accent', accent)
 
