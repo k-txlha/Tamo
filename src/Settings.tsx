@@ -65,7 +65,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
   const [notice, setNotice] = useState('')
   const [section, setSection] = useState<Section>('Behaviour')
   const cards = useRef<HTMLDivElement>(null)
-  useHorizontalWheel(cards, position === 'top')
+  useHorizontalWheel(cards, position === 'top', true)
   useEffect(() => setExcluded(preferences.excludedApps.join(', ')), [preferences.excludedApps])
   const run = async (operation: () => Promise<void>): Promise<void> => {
     if (active.current) { onError(new Error('Wait for the current settings change to finish')); return }
@@ -101,13 +101,13 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
     <header className="settings-header">
       {position === 'top'
         ? <strong>Settings</strong>
-        : <span className="settings-title-icon" role="img" aria-label="Settings"><SettingsIcon size={17} /></span>}
+        : <span className="settings-title-icon" role="img" aria-label="Settings"><SettingsIcon size="1.0625rem" /></span>}
       <nav className="settings-nav" role="tablist" aria-label="Settings sections">
         {sections.map((name) => <button key={name} type="button" role="tab"
           aria-selected={section === name} className={section === name ? 'active' : ''}
           onClick={() => setSection(name)}>{name}</button>)}
       </nav>
-      <button className="settings-close" onClick={onClose} aria-label="Close settings" title="Close settings"><X size={17} /></button>
+      <button className="settings-close" onClick={onClose} aria-label="Close settings" title="Close settings"><X size="1.0625rem" /></button>
     </header>
     <div className="settings-cards" ref={cards} role="tabpanel" aria-label={section}>
       {section === 'Behaviour' && <>
@@ -126,7 +126,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
           <Toggle label="Reopen on all items" checked={preferences.reopenAll} disabled={busy}
             onChange={(value) => save({ reopenAll: value })} />
         </SettingCard>
-        <SettingCard eyebrow="Access" title="Global shortcut" description="Set the shortcut used to open Whelf.">
+        <SettingCard eyebrow="Access" title="Global shortcut" description="Set the shortcut used to open Tamo.">
           <label>Global shortcut<button disabled={busy} onClick={() => setRecording(true)} onKeyDown={saveShortcut}>
             {recording ? 'Press a shortcut (Esc cancels)' : preferences.hotkey}</button></label>
         </SettingCard>
@@ -171,7 +171,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
             onSave={(value) => save({ copyLimitBytes: value * 1_048_576 })} />
           <small>Browser-file drops also have a 100 MiB transfer limit.</small>
         </SettingCard>
-        <SettingCard eyebrow="Data" title="Backups" description="Open, export, or restore Whelf data.">
+        <SettingCard eyebrow="Data" title="Backups" description="Open, export, or restore Tamo data.">
           <button disabled={busy} onClick={() => void run(() => window.whelf.openDataFolder())}>Open data folder</button>
           <button disabled={busy} onClick={() => void run(async () => {
             const path = await window.whelf.exportBackup()
@@ -227,7 +227,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
             </button>)}
           </div>
         </SettingCard>
-        <SettingCard eyebrow="Display monitor" title="Display screen" description="Choose which display shows Whelf.">
+        <SettingCard eyebrow="Display monitor" title="Display screen" description="Choose which display shows Tamo.">
           <label>Display<select disabled={busy} value={preferences.displayId === null ? '' : String(preferences.displayId)}
             onChange={(event) => save({ displayId: event.target.value ? Number(event.target.value) : null })}>
             <option value="">Cursor display</option>
@@ -248,10 +248,19 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
         </SettingCard>
       </>}
       {section === 'Appearance' && <>
+        <SettingCard eyebrow="Interface" title="UI scale" description="Adjust the size of the interface.">
+          <div className="settings-choice-row" role="group" aria-label="UI scale">
+            {(['compact', 'default', 'large'] as const).map((value) => <button key={value} type="button"
+              className={preferences.uiScale === value ? 'selected' : ''} aria-pressed={preferences.uiScale === value}
+              disabled={busy} onClick={() => save({ uiScale: value })}>
+              {value[0]!.toUpperCase()}{value.slice(1)}
+            </button>)}
+          </div>
+        </SettingCard>
         <SettingCard eyebrow="Theme" title="Color theme" description="Choose theme and accent colors.">
           <select aria-label="Theme" className="settings-theme-select" disabled={busy} value={preferences.theme}
             onChange={(event) => save({ theme: event.target.value as Theme })}>
-            <option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
+            <option value="system">System</option><option value="pitch-black">OLED Black</option><option value="dark">Dark</option>
             <option value="light">Light</option>
           </select>
           {preferences.accent !== null && <button className="settings-reset-accent" disabled={busy}

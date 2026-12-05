@@ -1,0 +1,159 @@
+:root {
+  --font-ui: "Inter Variable", Inter, "Segoe UI Variable", "Segoe UI", sans-serif;
+  --font-code: "Cascadia Code", Consolas, monospace;
+  --text-title: 600 1rem/1.5rem var(--font-ui);
+  --text-body: 400 0.875rem/1.25rem var(--font-ui);
+  --text-label: 500 0.8125rem/1.125rem var(--font-ui);
+  --text-caption: 500 0.75rem/1rem var(--font-ui);
+  --text-micro: 500 0.6875rem/0.875rem var(--font-ui);
+  --control-height: 2.5rem;
+  --icon-control: 1rem;
+  --border-width-hairline: 0.0625rem;
+  --border-width-focus: 0.125rem;
+  --focus-offset: 0.125rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-legacy-2: 0.125rem;
+  --space-legacy-3: 0.1875rem;
+  --space-legacy-5: 0.3125rem;
+  --space-legacy-6: 0.375rem;
+  --space-legacy-7: 0.4375rem;
+  --space-legacy-9: 0.5625rem;
+  --space-legacy-10: 0.625rem;
+  --space-legacy-11: 0.6875rem;
+  --space-legacy-14: 0.875rem;
+  --space-legacy-18: 1.125rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.25rem;
+  --radius-dock: calc(var(--radius-card) + var(--space-3));
+  --radius-pill: 100rem;
+  --radius-round: 50%;
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --bg-dock: rgba(246, 246, 248, 0.82);
+  --bg-dock-solid: #f6f6f8;
+  --bg-card: #ffffff;
+  --text-primary: #1d1d1f;
+  --text-secondary: #5f5f66;
+  --accent: #0a66d6;
+  --accent-foreground: #ffffff;
+  --danger: #c9271e;
+  --separator: rgba(0, 0, 0, 0.10);
+  --shadow-dock: 0 12px 40px rgba(0, 0, 0, 0.22);
+  --toolbar: #e8e8ec;
+  --toolbar-text: #53535a;
+  --toolbar-active: #29292e;
+  --toolbar-active-text: #ffffff;
+  --card-hover: #ededf1;
+  --card-checked: #dbeafe;
+  --panel: #f4f4f6;
+  --panel-content: #e8e8ec;
+  --control: #dedee4;
+  --control-hover: #cccbd3;
+  --border: #b6b6bf;
+  --overlay: rgba(247, 247, 248, 0.92);
+  --contrast-white: #ffffff;
+  --swatch-fallback: #333333;
+  --badge-background: rgba(0, 0, 0, 0.75);
+  --badge-text: #ffffff;
+  --error-background: #4c2525;
+  --shadow-popup: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.24);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.16);
+  --pin-divider: #777777;
+  --stack-border: #222222;
+  --mask-opaque: #000000;
+  --switch-thumb: #ffffff;
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-ease: var(--ease);
+  --dock: var(--bg-dock-solid);
+  --card: var(--bg-card);
+  --foreground: var(--text-primary);
+  --secondary: var(--text-secondary);
+  --muted: var(--text-secondary);
+  --type-url: var(--accent);
+  --type-color: var(--accent);
+  --type-file: var(--accent);
+  --type-image: var(--accent);
+  --type-text: var(--accent);
+}
+:root[data-ui-scale="compact"] { font-size: 87.5%; }
+:root[data-ui-scale="default"] { font-size: 100%; }
+:root[data-ui-scale="large"] { font-size: 112.5%; }
+
+:root[data-theme="dark"] {
+  --bg-dock: rgba(30, 30, 32, 0.80);
+  --bg-dock-solid: #1e1e20;
+  --bg-card: #2c2c2e;
+  --text-primary: #f5f5f7;
+  --text-secondary: #aeaeb2;
+  --accent: #4ca3ff;
+  --accent-foreground: #1d1d1f;
+  --danger: #ff6961;
+  --separator: rgba(255, 255, 255, 0.12);
+  --toolbar: #303036;
+  --toolbar-text: #aeaeb2;
+  --toolbar-active: #f7f7f7;
+  --toolbar-active-text: #161616;
+  --card-hover: #38383e;
+  --card-checked: #30445e;
+  --panel: #222226;
+  --panel-content: #303036;
+  --control: #3c3c42;
+  --control-hover: #515159;
+  --border: #77777e;
+  --overlay: rgba(15, 15, 15, 0.88);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme="system"] {
+    --bg-dock: rgba(30, 30, 32, 0.80);
+    --bg-dock-solid: #1e1e20;
+    --bg-card: #2c2c2e;
+    --text-primary: #f5f5f7;
+    --text-secondary: #aeaeb2;
+    --accent: #4ca3ff;
+    --accent-foreground: #1d1d1f;
+    --danger: #ff6961;
+    --separator: rgba(255, 255, 255, 0.12);
+    --toolbar: #303036;
+    --toolbar-text: #aeaeb2;
+    --toolbar-active: #f7f7f7;
+    --toolbar-active-text: #161616;
+    --card-hover: #38383e;
+    --card-checked: #30445e;
+    --panel: #222226;
+    --panel-content: #303036;
+    --control: #3c3c42;
+    --control-hover: #515159;
+    --border: #77777e;
+    --overlay: rgba(15, 15, 15, 0.88);
+  }
+}
+
+:root[data-theme="pitch-black"] {
+  --bg-dock: #000000;
+  --bg-dock-solid: #000000;
+  --bg-card: #141414;
+  --text-primary: #f5f5f5;
+  --text-secondary: #aaaaaa;
+  --accent: #4f8aff;
+  --accent-foreground: #1d1d1f;
+  --danger: #ff6961;
+  --separator: rgba(255, 255, 255, 0.12);
+  --toolbar: #111111;
+  --toolbar-text: #aaaaaa;
+  --toolbar-active: #f7f7f7;
+  --toolbar-active-text: #161616;
+  --card-hover: #242424;
+  --card-checked: #1c2d45;
+  --panel: #151515;
+  --panel-content: #222222;
+  --control: #303030;
+  --control-hover: #454545;
+  --border: #777777;
+  --overlay: rgba(15, 15, 15, 0.88);
+}

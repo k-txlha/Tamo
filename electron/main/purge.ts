@@ -20,11 +20,11 @@ export async function purgeDeleted(db: Database.Database, root: string, now = Da
       `).all(now - 60_000) as AssetPaths[]
       for (const asset of assets) {
         if (asset.storage === 'managed' && !isOwnedStoragePath(root, 'assets', asset.path)) {
-          throw new Error('Cannot purge a managed asset outside Whelf storage')
+          throw new Error('Cannot purge a managed asset outside Tamo storage')
         }
 
         if (asset.thumb_path && !isOwnedStoragePath(root, 'thumbs', asset.thumb_path)) {
-          throw new Error('Cannot purge a thumbnail outside Whelf storage')
+          throw new Error('Cannot purge a thumbnail outside Tamo storage')
         }
       }
       const remaining = db.prepare(`
@@ -45,9 +45,9 @@ export async function purgeDeleted(db: Database.Database, root: string, now = Da
     for (const path of candidates) {
       try {
         const directory = await lstat(dirname(path))
-        if (!directory.isDirectory() || directory.isSymbolicLink()) throw new Error('Unsafe Whelf storage directory')
+        if (!directory.isDirectory() || directory.isSymbolicLink()) throw new Error('Unsafe Tamo storage directory')
         const file = await lstat(path)
-        if (!file.isFile() || file.isSymbolicLink()) throw new Error('Unsafe Whelf managed file')
+        if (!file.isFile() || file.isSymbolicLink()) throw new Error('Unsafe Tamo managed file')
         await unlink(path)
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue

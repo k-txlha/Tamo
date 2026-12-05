@@ -18,7 +18,7 @@ export class DockController {
     private readonly getDisplayId: () => number | null = () => null,
     private readonly keepOpen: () => boolean = () => false
   ) {
-    this.status = { position, mode: 'keyboard', state: 'hidden' }
+    this.status = { position, mode: 'keyboard', state: 'hidden', dockExtent: 100 }
     window.setIgnoreMouseEvents(true, { forward: true })
     window.on('hide', () => {
       this.clearTimers()
@@ -51,7 +51,7 @@ export class DockController {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not change window activation'
       console.error(message)
-      dialog.showErrorBox('Whelf window error', message)
+      dialog.showErrorBox('Tamo window error', message)
       return false
     }
   }
@@ -60,7 +60,11 @@ export class DockController {
     const fixedId = this.getDisplayId()
     const display = (fixedId === null ? undefined : screen.getAllDisplays().find((entry) => entry.id === fixedId)) ??
       screen.getDisplayNearestPoint(screen.getCursorScreenPoint())
-    this.window.setBounds(dockBounds(this.status.position, display.workArea, this.preview))
+    const bounds = dockBounds(this.status.position, display.workArea, this.preview)
+    const dock = dockBounds(this.status.position, display.workArea)
+    this.status.dockExtent = 100 * (this.status.position === 'top' ? dock.height / bounds.height : dock.width / bounds.width)
+    this.window.setBounds(bounds)
+    this.publish()
   }
 
   setPreview(visible: boolean): void {

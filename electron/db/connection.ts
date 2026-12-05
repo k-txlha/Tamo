@@ -21,6 +21,7 @@ function validateExistingSchema(db: Database.Database, version: number): void {
   }
   if (version >= 3) expected.item_assets!.push('original_path')
   if (version >= 4) expected.item_assets!.push('is_pinned')
+  if (version >= 5) expected.item_assets!.push('pin_order')
 
   for (const [table, required] of Object.entries(expected)) {
     const columns = db.pragma(`table_info(${table})`) as Array<{ name: string }>
@@ -60,4 +61,8 @@ export function openDb(databasePath: string, migrations: string[]): Database.Dat
 
 export function defaultDatabasePath(userDataPath: string): string {
   return join(userDataPath, 'whelf.db')
+}
+
+export function userDataPath(appDataPath: string, isDevelopment: boolean): string {
+  return join(appDataPath, isDevelopment ? 'Whelf-dev' : 'Whelf-Clipboard-Shelf')
 }

@@ -11,6 +11,7 @@ const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations
 const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
 const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
 const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+const assetPinOrder = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '005_asset_pin_order.sql'), 'utf8')
 
 describe('folder backup', () => {
   it('merges history and managed files while preserving conflicts and linked originals', async () => {
@@ -18,8 +19,8 @@ describe('folder backup', () => {
     const source = join(base, 'source')
     const target = join(base, 'target')
     const folder = join(base, 'backup')
-    const from = openDb(join(source, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
-    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const from = openDb(join(source, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       mkdirSync(join(source, 'assets'))
       const managed = join(source, 'assets', 'a'.repeat(64))
@@ -38,6 +39,7 @@ describe('folder backup', () => {
       })
 
       repo.pin(saved.id, true)
+      from.prepare('UPDATE item_assets SET pin_order = 3 WHERE item_id = ?').run(saved.id)
       repo.insertOrBump({
         type: 'file', contentHash: 'file:linked', assets: [{
           position: 0, storage: 'linked', path: linked, original_name: 'original.txt',
@@ -58,6 +60,7 @@ describe('folder backup', () => {
       expect(restored.find((item) => item.content_hash === 'file:managed')?.is_pinned).toBe(1)
       expect(restored.find((item) => item.content_hash === 'file:managed')?.assets?.[0]?.original_path).toBe(linked)
       expect(restored.find((item) => item.content_hash === 'file:managed')?.assets?.[0]?.is_pinned).toBe(1)
+      expect(restored.find((item) => item.content_hash === 'file:managed')?.assets?.[0]?.pin_order).toBe(3)
       expect(new ItemsRepository(to).listCards(null, 'saved', 50, 0).total).toBe(1)
       expect(restored.find((item) => item.content_hash === 'file:linked')?.assets?.[0]?.path).toBe(linked)
       expect(readFileSync(linked, 'utf8')).toBe('original file')
@@ -72,7 +75,7 @@ describe('folder backup', () => {
   it('reports skipped code from legacy backups without changing current history', async () => {
     const base = mkdtempSync(join(tmpdir(), 'whelf-old-backup-'))
     const from = openDb(join(base, 'source', 'whelf.db'), [migration])
-    const to = openDb(join(base, 'target', 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const to = openDb(join(base, 'target', 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       from.prepare(`INSERT INTO items
         (type, content, content_hash, created_at, updated_at, last_used_at)
@@ -95,7 +98,7 @@ describe('folder backup', () => {
     const source = join(base, 'source')
     const target = join(base, 'target')
     const from = openDb(join(source, 'whelf.db'), [migration, removeCode])
-    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       mkdirSync(join(source, 'assets'))
       const path = join(source, 'assets', 'c'.repeat(64))
@@ -123,7 +126,7 @@ describe('folder backup', () => {
     const target = join(base, 'target')
     const folder = join(base, 'backup')
     const from = openDb(join(source, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
-    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const to = openDb(join(target, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       mkdirSync(join(source, 'assets'))
       const name = 'b'.repeat(64)

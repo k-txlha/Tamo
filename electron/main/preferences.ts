@@ -6,7 +6,7 @@ const booleanKeys = new Set<keyof Preferences>([
   'edgeHover', 'autoClose', 'closeOnBlur', 'keepOpen', 'hideFullscreen', 'copyIndicator',
   'captureImages', 'captureFiles', 'skipSecrets', 'clearOnRestart'
 ])
-const themes = new Set(['pitch-black', 'dark', 'light'])
+const themes = new Set(['system', 'pitch-black', 'dark', 'light'])
 
 function assertPreferences(value: unknown): asserts value is Preferences {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid settings')
@@ -17,6 +17,7 @@ function assertPreferences(value: unknown): asserts value is Preferences {
   }
   for (const key of booleanKeys) if (typeof record[key] !== 'boolean') throw new Error(`Invalid setting: ${key}`)
   if (typeof record.theme !== 'string' || !themes.has(record.theme)) throw new Error('Invalid theme')
+  if (record.uiScale !== 'compact' && record.uiScale !== 'default' && record.uiScale !== 'large') throw new Error('Invalid UI scale')
   if (record.accent !== null && (typeof record.accent !== 'string' || !/^#[a-f\d]{6}$/i.test(record.accent))) {
     throw new Error('Invalid accent color')
   }
@@ -49,10 +50,7 @@ export function validatePreferences(value: unknown): Preferences {
 }
 
 export class PreferencesStore {
-  constructor(
-    private readonly db: Database.Database,
-    private readonly systemTheme?: () => 'dark' | 'light'
-  ) {}
+  constructor(private readonly db: Database.Database) {}
 
   get(): Preferences {
     const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get('preferences') as { value: string } | undefined
@@ -63,13 +61,10 @@ export class PreferencesStore {
     const saved: unknown = JSON.parse(row.value)
     if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
       const record = saved as Record<string, unknown>
-      if (record.theme === 'graphite' || record.theme === 'midnight' || record.theme === 'forest' || record.theme === 'system') {
-        let theme: 'dark' | 'light' = 'dark'
-        if (record.theme === 'system') {
-          if (!this.systemTheme) throw new Error('Cannot migrate system theme without Windows appearance')
-          theme = this.systemTheme()
-        }
-        const migrated = validatePreferences({ ...record, theme })
+      if (!Object.hasOwn(record, 'uiScale') || record.theme === 'graphite' || record.theme === 'midnight' || record.theme === 'forest') {
+        const theme = record.theme === 'graphite' || record.theme === 'midnight' || record.theme === 'forest'
+          ? 'dark' : record.theme
+        const migrated = validatePreferences({ ...record, uiScale: Object.hasOwn(record, 'uiScale') ? record.uiScale : 'default', theme })
         this.set(migrated)
         return migrated
       }

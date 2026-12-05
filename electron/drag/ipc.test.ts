@@ -53,6 +53,7 @@ vi.mock('../native/win32', () => ({}))
 vi.mock('../native/fileDrop', () => ({}))
 
 const assetPins = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '004_asset_pins.sql'), 'utf8')
+const assetPinOrder = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '005_asset_pin_order.sql'), 'utf8')
 
 describe('drag IPC', () => {
   it('groups multiple uploads without modifying existing cards and supports mixed file removal', async () => {
@@ -60,7 +61,7 @@ describe('drag IPC', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       const image = join(root, 'image.png')
       const document = join(root, 'document.txt')
@@ -353,7 +354,7 @@ describe('drag IPC', () => {
     const migration = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '001_init.sql'), 'utf8')
     const removeCode = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '002_remove_code_items.sql'), 'utf8')
     const originalPaths = readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', '003_original_paths.sql'), 'utf8')
-    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins])
+    const db = openDb(join(root, 'whelf.db'), [migration, removeCode, originalPaths, assetPins, assetPinOrder])
     try {
       mocks.startDrag.mockClear()
       const window = new BrowserWindow()

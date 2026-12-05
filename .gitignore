@@ -36,3 +36,4 @@ Desktop.ini
 .vscode/*
 !.vscode/extensions.json
 PROGRESS.md
+audit/*

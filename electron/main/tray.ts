@@ -18,9 +18,9 @@ export function createTray(
   }
   const icon = nativeImage.createFromBuffer(pixels, { width: size, height: size })
   const tray = new Tray(icon)
-  tray.setToolTip('Whelf')
+  tray.setToolTip('Tamo')
   const refresh = (): void => tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Whelf', click: showWindow },
+    { label: 'Open Tamo', click: showWindow },
     { label: 'Pause capture', type: 'checkbox', checked: isPaused(), click: (item) => { setPaused(item.checked); refresh() } },
     { type: 'separator' },
     { role: 'quit' }

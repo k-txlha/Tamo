@@ -92,7 +92,7 @@ describe('purge', () => {
         size_bytes: 8, sha256: null, width: null, height: null, thumb_path: null, caption: null
       }] })
       repo.delete([item.id])
-      await expect(purgeDeleted(db, root, Date.now() + 60_001)).rejects.toThrow('outside Whelf storage')
+      await expect(purgeDeleted(db, root, Date.now() + 60_001)).rejects.toThrow('outside Tamo storage')
       expect(readFileSync(path, 'utf8')).toBe('original')
       expect(repo.restore([item.id]).restored).toEqual([item.id])
     } finally {
