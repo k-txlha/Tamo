@@ -83,7 +83,7 @@ export function registerSettingsIpc(options: {
   ipcMain.handle('preferences:open-data', async (event) => {
     validateSender(event)
     const error = await shell.openPath(options.root)
-    if (error) throw new Error(`Could not open Whelf data folder: ${error}`)
+    if (error) throw new Error(`Could not open Tamo data folder: ${error}`)
   })
   ipcMain.handle('backup:export', async (event) => {
     validateSender(event)
@@ -98,7 +98,7 @@ export function registerSettingsIpc(options: {
       if (warning.response !== 1) return null
       const selection = await dialog.showOpenDialog(options.window, { properties: ['openDirectory', 'createDirectory'] })
       if (selection.canceled || !selection.filePaths[0]) return null
-      const destination = join(selection.filePaths[0], `Whelf Backup ${Date.now()}`)
+      const destination = join(selection.filePaths[0], `Tamo Backup ${Date.now()}`)
       await exportBackup(options.db, options.root, destination)
       return destination
     } finally {

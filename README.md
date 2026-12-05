@@ -1,10 +1,10 @@
-# Whelf
+# Tamo
 
-Whelf is a Windows clipboard shelf that runs in the system tray.
+Tamo is a Windows clipboard shelf that runs in the system tray.
 
 ## Install
 
-Download and run `Whelf-Setup-<version>-x64.exe` from a published GitHub Release,
+Download and run `Tamo-Setup-<version>-x64.exe` from a published GitHub Release,
 or build it locally using the steps below. The installer lets you choose an
 install location and creates Start Menu and Desktop shortcuts.
 
@@ -17,8 +17,8 @@ npm ci
 npm run dist
 ```
 
-The x64 installer is written to `dist\Whelf-Setup-<version>-x64.exe`.
-Run that file to install Whelf. `npm run dev` starts the app for development.
+The x64 installer is written to `dist\Tamo-Setup-<version>-x64.exe`.
+Run that file to install Tamo. `npm run dev` starts the app for development.
 
 ## Build a portable executable
 
@@ -30,11 +30,12 @@ npm.cmd run dist:portable
 ```
 
 The portable x64 executable is written to
-`dist\Whelf-Portable-<version>-x64.exe`. Run it directly; no installation or
+`dist\Tamo-Portable-<version>-x64.exe`. Run it directly; no installation or
 `npm run dev` command is needed.
 
 Installed and portable builds use `%APPDATA%\Whelf-Clipboard-Shelf` for their
-data, separate from the development profile at `%APPDATA%\Whelf-dev` and other
+data, retaining this existing folder name so prior installs keep their history.
+Development uses `%APPDATA%\Whelf-dev`, separate from that folder and other
 applications using `%APPDATA%\Whelf`. To transfer history from this project's
 development build or an older installed build, export a backup from its Settings
 and import it in the new build. Existing data in the old folders is not deleted.

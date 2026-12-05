@@ -247,7 +247,7 @@ export function registerDragIpc(
         const answer = await dialog.showMessageBox(window, {
           type: 'question', buttons: ['Save copy', 'Link instead', 'Cancel'], defaultId: 1, cancelId: 2,
           message: `${basename(path)} exceeds your managed-copy limit.`,
-          detail: 'Save a copy in Whelf or link to the original file?'
+          detail: 'Save a copy in Tamo or link to the original file?'
         })
         if (answer.response === 2) return
         if (answer.response === 0) large.add(path)

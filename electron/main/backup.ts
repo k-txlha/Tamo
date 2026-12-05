@@ -186,7 +186,7 @@ export async function importBackup(db: Database.Database, root: string, source: 
         const directory = dirname(file.target)
         await mkdir(directory, { recursive: true })
         const info = await lstat(directory)
-        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe Whelf storage directory')
+        if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Unsafe Tamo storage directory')
         const temporary = join(directory, `.backup-${randomUUID()}.tmp`)
         try {
           await copyFile(file.source, temporary, constants.COPYFILE_EXCL)

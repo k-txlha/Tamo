@@ -72,7 +72,7 @@ export async function prepareDrag(
       if (item.type !== 'file' && item.type !== 'image') {
         if (item.content === null) throw new Error('Item has no text to drag')
         await mkdir(subfolder, { recursive: true })
-        const file = join(subfolder, `Whelf-${item.id}${item.type === 'url' ? '.url' : '.txt'}`)
+        const file = join(subfolder, `Tamo-${item.id}${item.type === 'url' ? '.url' : '.txt'}`)
         const content = item.type === 'url' ? `[InternetShortcut]\r\nURL=${safeUrl(item.content)}\r\n` : item.content
         await writeFile(file, content, { flag: 'wx' })
         paths.push(file)

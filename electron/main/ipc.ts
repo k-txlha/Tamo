@@ -78,7 +78,7 @@ export function registerIpc(
           type: 'info',
           title: 'Image copied as a file',
           message: 'This image format cannot be copied as pixels.',
-          detail: 'Whelf will copy the image file instead. Some applications may not accept it.',
+          detail: 'Tamo will copy the image file instead. Some applications may not accept it.',
           buttons: ['OK']
         })
       } finally {
@@ -98,7 +98,7 @@ export function registerIpc(
     const settings = getPreferences()
     if (settings.autoClose && !settings.keepOpen) window.hide()
     const pasted = target ? await pasteInto(target) : false
-    if (!pasted) dialog.showErrorBox('Whelf could not paste', 'The item was copied. Select the destination and paste it manually.')
+    if (!pasted) dialog.showErrorBox('Tamo could not paste', 'The item was copied. Select the destination and paste it manually.')
     return pasted
   }
 

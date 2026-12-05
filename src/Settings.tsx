@@ -126,7 +126,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
           <Toggle label="Reopen on all items" checked={preferences.reopenAll} disabled={busy}
             onChange={(value) => save({ reopenAll: value })} />
         </SettingCard>
-        <SettingCard eyebrow="Access" title="Global shortcut" description="Set the shortcut used to open Whelf.">
+        <SettingCard eyebrow="Access" title="Global shortcut" description="Set the shortcut used to open Tamo.">
           <label>Global shortcut<button disabled={busy} onClick={() => setRecording(true)} onKeyDown={saveShortcut}>
             {recording ? 'Press a shortcut (Esc cancels)' : preferences.hotkey}</button></label>
         </SettingCard>
@@ -171,7 +171,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
             onSave={(value) => save({ copyLimitBytes: value * 1_048_576 })} />
           <small>Browser-file drops also have a 100 MiB transfer limit.</small>
         </SettingCard>
-        <SettingCard eyebrow="Data" title="Backups" description="Open, export, or restore Whelf data.">
+        <SettingCard eyebrow="Data" title="Backups" description="Open, export, or restore Tamo data.">
           <button disabled={busy} onClick={() => void run(() => window.whelf.openDataFolder())}>Open data folder</button>
           <button disabled={busy} onClick={() => void run(async () => {
             const path = await window.whelf.exportBackup()
@@ -227,7 +227,7 @@ export function Settings({ info, position, onInfo, onClose, onError }: {
             </button>)}
           </div>
         </SettingCard>
-        <SettingCard eyebrow="Display monitor" title="Display screen" description="Choose which display shows Whelf.">
+        <SettingCard eyebrow="Display monitor" title="Display screen" description="Choose which display shows Tamo.">
           <label>Display<select disabled={busy} value={preferences.displayId === null ? '' : String(preferences.displayId)}
             onChange={(event) => save({ displayId: event.target.value ? Number(event.target.value) : null })}>
             <option value="">Cursor display</option>

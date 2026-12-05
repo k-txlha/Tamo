@@ -173,7 +173,7 @@ export function registerPreviewIpc(
     if (!item || item.type !== 'text' || item.content === null) throw new Error('Text no longer exists')
     const folder = join(app.getPath('userData'), 'drag-temp', `${Date.now()}-${randomUUID()}`)
     await mkdir(folder, { recursive: true })
-    const path = join(folder, `Whelf-${item.id}.txt`)
+    const path = join(folder, `Tamo-${item.id}.txt`)
     await writeFile(path, item.content, { flag: 'wx' })
     const error = await shell.openPath(path)
     if (error) throw new Error(`Could not open text: ${error}`)

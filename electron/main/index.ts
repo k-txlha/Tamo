@@ -64,7 +64,7 @@ if (!app.requestSingleInstanceLock()) {
       db = openDb(defaultDatabasePath(app.getPath('userData')), [initSql, removeCodeSql, originalPathsSql, assetPinsSql, assetPinOrderSql])
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown database error'
-      dialog.showErrorBox('Whelf could not open its database', message)
+      dialog.showErrorBox('Tamo could not open its database', message)
       app.quit()
       return
     }
@@ -100,7 +100,7 @@ if (!app.requestSingleInstanceLock()) {
       preferences = preferenceStore.get()
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Invalid saved settings'
-      dialog.showErrorBox('Whelf settings error', message)
+      dialog.showErrorBox('Tamo settings error', message)
       app.quit()
       return
     }
@@ -111,7 +111,7 @@ if (!app.requestSingleInstanceLock()) {
     }, () => preferences.uiScale)
     const storedPosition = repository.settingsGet().dockPosition
     if (storedPosition !== undefined && storedPosition !== 'top' && storedPosition !== 'left' && storedPosition !== 'right') {
-      dialog.showErrorBox('Whelf settings error', 'The saved dock position is invalid.')
+      dialog.showErrorBox('Tamo settings error', 'The saved dock position is invalid.')
       app.quit()
       return
     }
@@ -123,8 +123,8 @@ if (!app.requestSingleInstanceLock()) {
       () => preferences.keepOpen)
     registerDockIpc(window, dock)
     const purge = createPurgeScheduler(db, app.getPath('userData'), () => {
-      console.error('Could not purge deleted Whelf items')
-      dialog.showErrorBox('Whelf storage error', 'Could not complete cleanup of deleted items. Some managed files may remain.')
+      console.error('Could not purge deleted Tamo items')
+      dialog.showErrorBox('Tamo storage error', 'Could not complete cleanup of deleted items. Some managed files may remain.')
     })
     stopPurge = purge.stop
     const activeWindow = window
@@ -134,13 +134,13 @@ if (!app.requestSingleInstanceLock()) {
       canRun: () => !editor?.editing(),
       schedulePurge: purge.schedule,
       changed: () => { if (!activeWindow.isDestroyed()) activeWindow.webContents.send('items:changed', 0) },
-      warn: (reason) => dialog.showErrorBox('Whelf storage limit',
+      warn: (reason) => dialog.showErrorBox('Tamo storage limit',
         reason === 'protected-budget'
           ? 'Pinned items exceed the storage budget. No items were removed to satisfy the budget.'
           : 'Pinned items exceed the history limit. Unpin items or raise the limit.'),
       reportError: () => {
-        console.error('Could not enforce Whelf storage policies')
-        dialog.showErrorBox('Whelf storage error', 'Could not enforce retention or storage limits. Check managed files and retry.')
+        console.error('Could not enforce Tamo storage policies')
+        dialog.showErrorBox('Tamo storage error', 'Could not enforce retention or storage limits. Check managed files and retry.')
       }
     })
     stopPolicies = policies.stop
@@ -185,8 +185,8 @@ if (!app.requestSingleInstanceLock()) {
         if (remaining > 0) {
           pauseTimer = setTimeout(() => {
             try { syncPause() } catch {
-              console.error('Could not update Whelf capture pause')
-              dialog.showErrorBox('Whelf privacy error', 'Could not update the capture pause. Check your settings.')
+              console.error('Could not update Tamo capture pause')
+              dialog.showErrorBox('Tamo privacy error', 'Could not update the capture pause. Check your settings.')
             }
           }, Math.min(remaining, 2_147_483_647))
         } else {
@@ -205,8 +205,8 @@ if (!app.requestSingleInstanceLock()) {
         preferences = next
         syncPause()
       } catch {
-        console.error('Could not update Whelf capture pause')
-        dialog.showErrorBox('Whelf privacy error', 'Could not update the capture pause. Check your settings.')
+        console.error('Could not update Tamo capture pause')
+        dialog.showErrorBox('Tamo privacy error', 'Could not update the capture pause. Check your settings.')
       }
     }, () => dock?.close(), () => preferences.pausedUntil === -1 ||
       (preferences.pausedUntil !== null && preferences.pausedUntil > Date.now()))
@@ -237,9 +237,9 @@ if (!app.requestSingleInstanceLock()) {
     if (!shortcuts.start(startupShortcut)) {
       void dialog.showMessageBox({
         type: 'warning',
-        title: 'Whelf shortcut unavailable',
+        title: 'Tamo shortcut unavailable',
         message: `${preferences.hotkey} could not be registered.`,
-        detail: 'Choose an alternative shortcut or open Whelf from the tray.',
+        detail: 'Choose an alternative shortcut or open Tamo from the tray.',
         buttons: ['Ctrl+Shift+Space', 'Alt+V', 'Use tray'],
         defaultId: 0,
         cancelId: 2
@@ -248,15 +248,15 @@ if (!app.requestSingleInstanceLock()) {
         const shortcut = response === 0 ? 'Ctrl+Shift+Space' : response === 1 ? 'Alt+V' : null
         if (shortcut) {
           if (!shortcuts.start(shortcut)) {
-            dialog.showErrorBox('Whelf shortcut unavailable', `${shortcut} could not be registered. Open Whelf from the tray.`)
+            dialog.showErrorBox('Tamo shortcut unavailable', `${shortcut} could not be registered. Open Tamo from the tray.`)
           } else {
             preferences = { ...preferences, hotkey: shortcut }
             preferenceStore.set(preferences)
           }
         }
       }).catch(() => {
-        console.error('Could not configure the Whelf shortcut')
-        dialog.showErrorBox('Whelf shortcut unavailable', 'Could not save the selected shortcut. Open Whelf from the tray.')
+        console.error('Could not configure the Tamo shortcut')
+        dialog.showErrorBox('Tamo shortcut unavailable', 'Could not save the selected shortcut. Open Tamo from the tray.')
       })
     }
     powerMonitor.on('lock-screen', () => capture.setPaused('lock', true))
@@ -289,7 +289,7 @@ if (!app.requestSingleInstanceLock()) {
         }).catch(() => {
           quitPromptOpen = false
           console.error('Could not confirm quitting with an editor open')
-          dialog.showErrorBox('Whelf could not quit', 'Could not confirm whether to discard the editor draft.')
+          dialog.showErrorBox('Tamo could not quit', 'Could not confirm whether to discard the editor draft.')
         })
       }
       return

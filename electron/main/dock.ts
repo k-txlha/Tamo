@@ -51,7 +51,7 @@ export class DockController {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not change window activation'
       console.error(message)
-      dialog.showErrorBox('Whelf window error', message)
+      dialog.showErrorBox('Tamo window error', message)
       return false
     }
   }
