@@ -15,6 +15,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .surface { width: 100%; height: 100%; position: relative; pointer-events: none; }
 .copy-indicator { position: absolute; z-index: 3; display: grid; place-items: center; width: 3.25rem; height: 1.625rem; background: var(--dock); color: var(--accent); animation: pulse 700ms var(--ease) both; }
 .position-top .copy-indicator { top: 0; left: 50%; transform: translateX(-50%); border-radius: 0 0 var(--space-legacy-18) var(--space-legacy-18); }
+.position-left .copy-indicator, .position-right .copy-indicator { width: 1.625rem; height: 3.25rem; }
 .position-left .copy-indicator { left: 0; top: 50%; transform: translateY(-50%); border-radius: 0 var(--space-legacy-18) var(--space-legacy-18) 0; }
 .position-right .copy-indicator { right: 0; top: 50%; transform: translateY(-50%); border-radius: var(--space-legacy-18) 0 0 var(--space-legacy-18); }
 @keyframes pulse { 0%, 100% { opacity: 0; } 25%, 70% { opacity: 1; } }

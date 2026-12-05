@@ -2,8 +2,43 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { openDb } from './connection'
+import Database from 'better-sqlite3'
+import { defaultDatabasePath, openDb, userDataPath } from './connection'
 import { ItemsRepository } from './items.repo'
+
+describe('application data isolation', () => {
+  it('creates a production database without touching another Whelf database', () => {
+    const root = mkdtempSync(join(tmpdir(), 'whelf-app-data-'))
+    const legacyPath = defaultDatabasePath(join(root, 'Whelf'))
+    const legacy = openDb(legacyPath, ['CREATE TABLE items (id INTEGER PRIMARY KEY, contentHash TEXT)'])
+    legacy.pragma('user_version = 7')
+    legacy.close()
+    try {
+      const migrations = ['001_init.sql', '002_remove_code_items.sql', '003_original_paths.sql', '004_asset_pins.sql', '005_asset_pin_order.sql']
+        .map((name) => readFileSync(join(process.cwd(), 'electron', 'db', 'migrations', name), 'utf8'))
+      const productionPath = defaultDatabasePath(userDataPath(root, false))
+      const production = openDb(productionPath, migrations)
+      try {
+        expect(production.pragma('user_version', { simple: true })).toBe(5)
+        expect(productionPath).not.toBe(defaultDatabasePath(userDataPath(root, true)))
+      } finally {
+        production.close()
+      }
+
+      const original = new Database(legacyPath, { readonly: true })
+      try {
+        expect(original.pragma('user_version', { simple: true })).toBe(7)
+        expect(original.pragma('table_info(items)')).toEqual(expect.arrayContaining([
+          expect.objectContaining({ name: 'contentHash' })
+        ]))
+      } finally {
+        original.close()
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+})
 
 describe('code removal migration', () => {
   it('upgrades old assets without inventing original paths', () => {

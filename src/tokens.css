@@ -1,9 +1,16 @@
 :root {
   --font-ui: "Inter Variable", Inter, "Segoe UI Variable", "Segoe UI", sans-serif;
   --font-code: "Cascadia Code", Consolas, monospace;
-  --text-title: 600 0.9375rem/1.25rem var(--font-ui);
-  --text-body: 400 0.8125rem/1.125rem var(--font-ui);
-  --text-caption: 500 0.6875rem/0.875rem var(--font-ui);
+  --text-title: 600 1rem/1.5rem var(--font-ui);
+  --text-body: 400 0.875rem/1.25rem var(--font-ui);
+  --text-label: 500 0.8125rem/1.125rem var(--font-ui);
+  --text-caption: 500 0.75rem/1rem var(--font-ui);
+  --text-micro: 500 0.6875rem/0.875rem var(--font-ui);
+  --control-height: 2.5rem;
+  --icon-control: 1rem;
+  --border-width-hairline: 0.0625rem;
+  --border-width-focus: 0.125rem;
+  --focus-offset: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -19,8 +26,9 @@
   --space-legacy-11: 0.6875rem;
   --space-legacy-14: 0.875rem;
   --space-legacy-18: 1.125rem;
-  --radius-control: 0.5rem;
-  --radius-card: 0.875rem;
+  --radius-control: 0.75rem;
+  --radius-card: 1rem;
+  --radius-panel: 1.25rem;
   --radius-dock: calc(var(--radius-card) + var(--space-3));
   --radius-pill: 100rem;
   --radius-round: 50%;
@@ -52,12 +60,15 @@
   --badge-background: rgba(0, 0, 0, 0.75);
   --badge-text: #ffffff;
   --error-background: #4c2525;
-  --shadow-popup: 0 8px 24px rgba(0, 0, 0, 0.53);
+  --shadow-popup: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.24);
   --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.16);
   --pin-divider: #777777;
   --stack-border: #222222;
   --mask-opaque: #000000;
   --switch-thumb: #ffffff;
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-ease: var(--ease);
   --dock: var(--bg-dock-solid);
   --card: var(--bg-card);
   --foreground: var(--text-primary);

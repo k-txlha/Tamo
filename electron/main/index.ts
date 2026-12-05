@@ -5,7 +5,7 @@ import removeCodeSql from '../db/migrations/002_remove_code_items.sql?raw'
 import originalPathsSql from '../db/migrations/003_original_paths.sql?raw'
 import assetPinsSql from '../db/migrations/004_asset_pins.sql?raw'
 import assetPinOrderSql from '../db/migrations/005_asset_pin_order.sql?raw'
-import { defaultDatabasePath, openDb } from '../db/connection'
+import { defaultDatabasePath, openDb, userDataPath } from '../db/connection'
 import { registerIpc } from './ipc'
 import { createTray } from './tray'
 import { ClipboardCapture } from '../clipboard/capture'
@@ -47,9 +47,7 @@ function showWindow(): void {
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'whelf', privileges: { standard: true, secure: true } }])
 
-if (import.meta.env.DEV) {
-  app.setPath('userData', join(app.getPath('appData'), 'Whelf-dev'))
-}
+app.setPath('userData', userDataPath(app.getPath('appData'), import.meta.env.DEV))
 
 if (!app.requestSingleInstanceLock()) {
   app.quit()

@@ -45,6 +45,7 @@ describe('context menu and toasts in Electron', () => {
           notifyItemsChanged();
         };
         window.probeSetPosition = position => notifyDockStatus({ position, state: 'opening', mode: 'keyboard', dockExtent: 100 });
+        window.probeSetIndicator = position => notifyDockStatus({ position, state: 'indicator', mode: 'keyboard', dockExtent: 100 });
         window.probeCancelDelete = () => { cancelDelete = true };
         const subscribe = () => () => {};
         const noop = () => Promise.resolve();
@@ -108,6 +109,28 @@ describe('context menu and toasts in Electron', () => {
             if (Date.now() > deadline) throw new Error('Cards did not load');
             await wait(50);
           }
+          for (const scale of ['compact', 'default', 'large']) {
+            await run('document.documentElement.dataset.uiScale = ' + JSON.stringify(scale));
+            const dimensions = {};
+            for (const position of ['top', 'left', 'right']) {
+              await run('window.probeSetIndicator(' + JSON.stringify(position) + ')');
+              await wait(50);
+              dimensions[position] = await run(\`(() => {
+                const indicator = document.querySelector('.copy-indicator').getBoundingClientRect();
+                const icon = document.querySelector('.copy-indicator svg').getBoundingClientRect();
+                return { width: indicator.width, height: indicator.height,
+                  iconWidth: icon.width, iconHeight: icon.height };
+              })()\`);
+            }
+            for (const position of ['left', 'right']) {
+              assert.equal(dimensions[position].width, dimensions.top.height, position + ' indicator depth at ' + scale);
+              assert.equal(dimensions[position].height, dimensions.top.width, position + ' indicator length at ' + scale);
+              assert.equal(dimensions[position].iconWidth, dimensions.top.iconWidth, position + ' icon width at ' + scale);
+              assert.equal(dimensions[position].iconHeight, dimensions.top.iconHeight, position + ' icon height at ' + scale);
+            }
+          }
+          await run('document.documentElement.dataset.uiScale = "default"; window.probeSetPosition("top")');
+          await wait(50);
           await run('window.probeSetImages()');
           while (await run('document.querySelectorAll(".select-action").length') !== 2) {
             if (Date.now() > deadline) throw new Error('Image cards did not load');

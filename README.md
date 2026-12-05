@@ -20,6 +20,25 @@ npm run dist
 The x64 installer is written to `dist\Whelf-Setup-<version>-x64.exe`.
 Run that file to install Whelf. `npm run dev` starts the app for development.
 
+## Build a portable executable
+
+On Windows with Node.js installed, run:
+
+```powershell
+npm.cmd ci
+npm.cmd run dist:portable
+```
+
+The portable x64 executable is written to
+`dist\Whelf-Portable-<version>-x64.exe`. Run it directly; no installation or
+`npm run dev` command is needed.
+
+Installed and portable builds use `%APPDATA%\Whelf-Clipboard-Shelf` for their
+data, separate from the development profile at `%APPDATA%\Whelf-dev` and other
+applications using `%APPDATA%\Whelf`. To transfer history from this project's
+development build or an older installed build, export a backup from its Settings
+and import it in the new build. Existing data in the old folders is not deleted.
+
 ## Appearance
 
 New installations follow the Windows light or dark theme. In Settings >

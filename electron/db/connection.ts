@@ -62,3 +62,7 @@ export function openDb(databasePath: string, migrations: string[]): Database.Dat
 export function defaultDatabasePath(userDataPath: string): string {
   return join(userDataPath, 'whelf.db')
 }
+
+export function userDataPath(appDataPath: string, isDevelopment: boolean): string {
+  return join(appDataPath, isDevelopment ? 'Whelf-dev' : 'Whelf-Clipboard-Shelf')
+}
